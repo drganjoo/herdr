@@ -718,25 +718,25 @@
         {
           "key": "keys.focus_pane_left",
           "type": "keybinding",
-          "default": "\"prefix+h\"",
+          "default": "[\"prefix+h\", \"alt+h\"]",
           "description": "Focus the pane to the left."
         },
         {
           "key": "keys.focus_pane_down",
           "type": "keybinding",
-          "default": "\"prefix+j\"",
+          "default": "[\"prefix+j\", \"alt+j\"]",
           "description": "Focus the pane below."
         },
         {
           "key": "keys.focus_pane_up",
           "type": "keybinding",
-          "default": "\"prefix+k\"",
+          "default": "[\"prefix+k\", \"alt+k\"]",
           "description": "Focus the pane above."
         },
         {
           "key": "keys.focus_pane_right",
           "type": "keybinding",
-          "default": "\"prefix+l\"",
+          "default": "[\"prefix+l\", \"alt+l\"]",
           "description": "Focus the pane to the right."
         },
         {
