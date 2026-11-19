@@ -2051,8 +2051,16 @@ impl GhosttyPaneTerminal {
         }
         #[cfg(windows)]
         if negotiated_nothing {
-            if let Some(bytes) = crate::platform::encode_windows_conpty_fallback(&key) {
-                return bytes;
+            let terminal_escape =
+                crate::platform::windows_conpty_escape_needs_terminal_encoding(&key)
+                    && core
+                        .terminal
+                        .active_screen()
+                        .is_ok_and(|screen| screen == crate::ghostty::ActiveScreen::Alternate);
+            if !terminal_escape {
+                if let Some(bytes) = crate::platform::encode_windows_conpty_fallback(&key) {
+                    return bytes;
+                }
             }
         }
         let Ok(mut encoder) = self.key_encoder.lock() else {
@@ -5397,6 +5405,70 @@ mod tests {
         assert_eq!(
             restored.keyboard_protocol(),
             Some(crate::input::KeyboardProtocol::Kitty { flags: 1 })
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_ghostty_alternate_screen_encodes_escape_without_native_records() {
+        use crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
+
+        let (tx, _rx) = mpsc::channel(4);
+        let terminal = crate::ghostty::Terminal::new(80, 24, 0).unwrap();
+        let pane = GhosttyPaneTerminal::new(terminal, tx.clone()).unwrap();
+        let pane_id = PaneId::from_raw(1);
+        let escape = crate::input::TerminalKey::new(KeyCode::Esc, KeyModifiers::empty());
+        let native_escape = escape
+            .clone()
+            .with_windows_record(crate::input::WindowsKeyRecord {
+                key_down: true,
+                repeat_count: 1,
+                virtual_key_code: 27,
+                virtual_scan_code: 1,
+                unicode: 27,
+                control_key_state: 0,
+            });
+        let ctrl_bracket =
+            crate::input::TerminalKey::new(KeyCode::Char('['), KeyModifiers::CONTROL)
+                .with_windows_record(crate::input::WindowsKeyRecord {
+                    key_down: true,
+                    repeat_count: 1,
+                    virtual_key_code: 0xdb,
+                    virtual_scan_code: 0x1a,
+                    unicode: 27,
+                    control_key_state: 8,
+                });
+
+        pane.process_pty_bytes(pane_id, 0, b"\x1b[?1049h", &tx);
+        for key in [escape.clone(), native_escape, ctrl_bracket] {
+            assert_eq!(pane.encode_terminal_key(key.clone()), b"\x1b", "{key:?}");
+            assert_eq!(
+                pane.encode_terminal_key(key.clone().with_repeat_count(3)),
+                b"\x1b\x1b\x1b",
+                "repeated {key:?}"
+            );
+            assert!(pane
+                .encode_terminal_key(key.with_kind(KeyEventKind::Release))
+                .is_empty());
+        }
+
+        // Other native fallbacks still work while the alternate screen is active.
+        assert_eq!(
+            pane.encode_terminal_key(crate::input::TerminalKey::new(
+                KeyCode::Enter,
+                KeyModifiers::SHIFT,
+            )),
+            b"\x1b[13;28;13;1;16;1_"
+        );
+        pane.process_pty_bytes(pane_id, 0, b"\x1b[>1u", &tx);
+        assert_eq!(pane.encode_terminal_key(escape.clone()), b"\x1b[27u");
+        pane.process_pty_bytes(pane_id, 0, b"\x1b[<u", &tx);
+
+        // Leaving a full-screen application restores the shell's native fallback.
+        pane.process_pty_bytes(pane_id, 0, b"\x1b[?1049l", &tx);
+        assert_eq!(
+            pane.encode_terminal_key(escape),
+            b"\x1b[27;1;27;1;0;1_\x1b[27;1;27;0;0;1_"
         );
     }
 

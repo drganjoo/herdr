@@ -946,6 +946,19 @@ pub(crate) fn remote_reattach_argument(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
 }
 
+/// Full-screen VT applications need terminal Escape encoding rather than native
+/// ConPTY records. Ctrl+[ is the legacy spelling of the same input byte.
+pub(crate) fn windows_conpty_escape_needs_terminal_encoding(
+    key: &crate::input::TerminalKey,
+) -> bool {
+    use crossterm::event::{KeyCode, KeyModifiers};
+
+    matches!(
+        (key.code, key.modifiers),
+        (KeyCode::Esc, KeyModifiers::NONE) | (KeyCode::Char('['), KeyModifiers::CONTROL)
+    )
+}
+
 /// Encode native or targeted semantic Win32 input for a compatible ConPTY destination.
 pub(crate) fn encode_windows_conpty_fallback(key: &crate::input::TerminalKey) -> Option<Vec<u8>> {
     use crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
