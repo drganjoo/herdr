@@ -433,6 +433,29 @@ pub struct AgentsSidebarConfig {
     #[serde(default, deserialize_with = "deserialize_rows_by_agent")]
     pub rows_by_agent: BTreeMap<String, AgentSidebarRows>,
     pub row_gap: u16,
+    pub cards: AgentCardsConfig,
+}
+
+/// Card presentation for the agent panel.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct AgentCardsConfig {
+    /// Draw each agent as a bordered card. Default: true.
+    pub enabled: bool,
+    /// Keep finished and blocked agents at the top of the agent panel. Default: true.
+    pub attention_first: bool,
+    /// Seconds a newly finished agent card pulses before holding a steady highlight. Default: 4.
+    pub flash_seconds: u16,
+}
+
+impl Default for AgentCardsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            attention_first: true,
+            flash_seconds: 4,
+        }
+    }
 }
 
 impl AgentsSidebarConfig {
@@ -457,6 +480,7 @@ impl Default for AgentsSidebarConfig {
             ],
             rows_by_agent: BTreeMap::new(),
             row_gap: DEFAULT_SIDEBAR_ROW_GAP,
+            cards: AgentCardsConfig::default(),
         }
     }
 }

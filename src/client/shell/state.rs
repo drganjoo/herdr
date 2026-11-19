@@ -332,6 +332,8 @@ pub(super) enum ClientNavigatorFilter {
     Working,
     Idle,
     Done,
+    /// Finished or blocked agents that are not stashed.
+    Attention,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -357,6 +359,11 @@ pub(super) struct ClientNavigatorRow {
     pub(super) detail: String,
     pub(super) agent: Option<String>,
     pub(super) status: Option<crate::api::schema::AgentStatus>,
+    /// What the agent reports it is working on, when it differs from `label`.
+    pub(super) title: Option<String>,
+    /// When the agent last finished, for the waiting-time column.
+    pub(super) completed_at: Option<u64>,
+    pub(super) stashed: bool,
     pub(super) stale: bool,
     pub(super) current: bool,
     pub(super) target: ClientNavigatorTarget,
@@ -884,6 +891,8 @@ pub(crate) struct ClientShellState {
     pub(super) tab_press: Option<ClientTabPress>,
     pub(super) collapsed_groups: HashSet<String>,
     pub(super) remote_collapsed_groups: HashMap<ClientEndpointId, HashSet<String>>,
+    /// Agents the user parked, keyed by machine. Persisted in client preferences.
+    pub(super) stashed_agents: HashMap<ClientEndpointId, HashSet<String>>,
     pub(super) workspace_scroll: usize,
     pub(super) agent_scroll: usize,
     pub(super) pending_agent_reveal: Option<(ClientEndpointId, String)>,
@@ -1031,6 +1040,20 @@ impl ClientShellState {
                 .or_default()
                 .extend(saved.collapsed_groups);
         }
+        let mut stashed_agents = HashMap::<ClientEndpointId, HashSet<String>>::new();
+        for saved in preferences.stashed_agents {
+            let endpoint_id = match saved.profile_id {
+                None => ClientEndpointId::Local,
+                Some(profile_id) => match crate::client::endpoint::ProfileId::parse(profile_id) {
+                    Ok(profile_id) => ClientEndpointId::Ssh(profile_id),
+                    Err(_) => continue,
+                },
+            };
+            stashed_agents
+                .entry(endpoint_id)
+                .or_default()
+                .extend(saved.pane_ids);
+        }
         Self {
             machine_diagnostics: Default::default(),
             config,
@@ -1058,6 +1081,7 @@ impl ClientShellState {
             tab_press: None,
             collapsed_groups: preferences.collapsed_groups.into_iter().collect(),
             remote_collapsed_groups,
+            stashed_agents,
             workspace_scroll: 0,
             agent_scroll: 0,
             pending_agent_reveal: None,
@@ -1170,6 +1194,21 @@ impl ClientShellState {
     pub(super) fn group_is_collapsed(&self, endpoint_id: &ClientEndpointId, key: &str) -> bool {
         self.collapsed_groups_for_endpoint(endpoint_id)
             .is_some_and(|groups| groups.contains(key))
+    }
+
+    pub(super) fn toggle_stashed_agent(&mut self, endpoint_id: &ClientEndpointId, pane_id: &str) {
+        let stashed = self.stashed_agents.entry(endpoint_id.clone()).or_default();
+        if !stashed.remove(pane_id) {
+            stashed.insert(pane_id.to_owned());
+        }
+        let stashed = self.stashed_agents.get(endpoint_id);
+        if let Some(endpoint) = self
+            .endpoints
+            .iter_mut()
+            .find(|endpoint| &endpoint.endpoint_id == endpoint_id)
+        {
+            endpoint.agent_presentation.set_stashed(stashed);
+        }
     }
 
     pub(super) fn toggle_collapsed_group(&mut self, endpoint_id: &ClientEndpointId, key: String) {
@@ -1839,10 +1878,17 @@ impl ClientShellState {
         let elapsed = now.saturating_duration_since(last);
         let now_ms = super::agent_sidebar::unix_now_ms();
         let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
+        let flash_ms = super::agent_sidebar::flash_window_ms(&self.config);
+        let cards = self.config.agents.cards.enabled;
         self.endpoints.iter().any(|endpoint| {
             let presentation = &endpoint.agent_presentation;
             (elapsed.as_secs() >= 60 && presentation.has_completion_times())
                 || presentation.completion_highlight_expired(now_ms, elapsed_ms)
+                // Pulse phases are 500ms; repaint at least that often while one runs.
+                || (cards
+                    && elapsed_ms >= 250
+                    && presentation
+                        .completion_flash_active(now_ms.saturating_sub(elapsed_ms), flash_ms))
         })
     }
 

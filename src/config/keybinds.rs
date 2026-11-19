@@ -369,6 +369,8 @@ pub struct Keybinds {
     pub previous_agent: ActionKeybinds,
     pub next_agent: ActionKeybinds,
     pub focus_agent: Vec<IndexedKeybind>,
+    pub next_attention_agent: ActionKeybinds,
+    pub toggle_stash_agent: ActionKeybinds,
     pub new_tab: ActionKeybinds,
     pub rename_tab: ActionKeybinds,
     pub previous_tab: ActionKeybinds,
@@ -552,6 +554,8 @@ impl Config {
             previous_agent: empty_action!(),
             next_agent: empty_action!(),
             focus_agent: Vec::new(),
+            next_attention_agent: empty_action!(),
+            toggle_stash_agent: empty_action!(),
             new_tab: empty_action!(),
             rename_tab: empty_action!(),
             previous_tab: empty_action!(),
@@ -684,6 +688,8 @@ impl Config {
             apply_action!(keybinds.next_workspace, next_workspace, source);
             apply_action!(keybinds.previous_agent, previous_agent, source);
             apply_action!(keybinds.next_agent, next_agent, source);
+            apply_action!(keybinds.next_attention_agent, next_attention_agent, source);
+            apply_action!(keybinds.toggle_stash_agent, toggle_stash_agent, source);
             apply_indexed!(
                 keybinds.focus_agent,
                 focus_agent,

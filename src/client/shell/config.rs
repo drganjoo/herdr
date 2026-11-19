@@ -48,6 +48,23 @@ impl ClientShellState {
             })
             .collect::<Vec<_>>();
         remote_collapsed_groups.sort_by(|left, right| left.profile_id.cmp(&right.profile_id));
+        let mut stashed_agents = self
+            .stashed_agents
+            .iter()
+            .filter(|(_, pane_ids)| !pane_ids.is_empty())
+            .map(|(endpoint_id, pane_ids)| {
+                let mut pane_ids = pane_ids.iter().cloned().collect::<Vec<_>>();
+                pane_ids.sort();
+                preferences::ClientStashedAgents {
+                    profile_id: match endpoint_id {
+                        ClientEndpointId::Local => None,
+                        ClientEndpointId::Ssh(profile_id) => Some(profile_id.to_string()),
+                    },
+                    pane_ids,
+                }
+            })
+            .collect::<Vec<_>>();
+        stashed_agents.sort_by(|left, right| left.profile_id.cmp(&right.profile_id));
         let preferences = preferences::ClientChromePreferences {
             sidebar_width: self.sidebar_width_manual.then_some(self.sidebar_width),
             sidebar_section_split: self
@@ -61,6 +78,7 @@ impl ClientShellState {
                 .then_some(self.config.agent_panel_sort),
             collapsed_groups,
             remote_collapsed_groups,
+            stashed_agents,
         };
         if let Err(error) = preferences::store(path, preferences) {
             self.set_endpoint_error(error);

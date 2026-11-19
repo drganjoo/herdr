@@ -162,6 +162,8 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 # previous_agent = ""     # optional, unset by default
 # next_agent = ""         # optional, unset by default
 # focus_agent = ""        # optional indexed binding, e.g. "prefix+alt+1..9"
+# next_attention_agent = "prefix+a"   # jump to the oldest finished or blocked agent
+# toggle_stash_agent = "prefix+shift+s" # park or restore the focused agent
 # remote_image_paste = "ctrl+v" # only active in herdr --remote; empty disables raw-key image paste
 # new_tab = "prefix+c"
 # rename_tab = "prefix+shift+t"
@@ -238,7 +240,7 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 # Use local modal controls: ctrl+t tabs, ctrl+p panes, alt+hjkl focus, F1 help.
 # zellij_keymap = false
 # Sidebar width (auto-scaled based on workspace names, this sets the default)
-# sidebar_width = 26
+# sidebar_width = 40
 
 # Minimum sidebar width when expanded (columns)
 # sidebar_min_width = 18

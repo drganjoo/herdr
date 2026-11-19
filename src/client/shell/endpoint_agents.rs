@@ -70,7 +70,7 @@ pub(super) fn render_expanded(
         config,
         agent_scroll,
         hits,
-        |row| row.agent.rows.len(),
+        |row| super::agent_sidebar::agent_row_height(&row.agent, config),
         |buffer, rect, row, hits| {
             super::agent_sidebar::render_agent_row(buffer, rect, &row.agent, config);
             if row.stale {
@@ -106,7 +106,11 @@ impl ClientShellState {
         };
         let heights = rows
             .iter()
-            .map(|row| row.agent.rows.len().max(1).min(u16::MAX as usize) as u16)
+            .map(|row| {
+                super::agent_sidebar::agent_row_height(&row.agent, &self.config)
+                    .max(1)
+                    .min(u16::MAX as usize) as u16
+            })
             .collect::<Vec<_>>();
         let mut gaps = vec![self.config.agents.row_gap; rows.len()];
         if let Some(last) = gaps.last_mut() {
@@ -163,18 +167,33 @@ fn agent_rows(
         endpoints,
         active_endpoint_id,
         config.agent_panel_sort,
+        config.agents.cards.attention_first,
     )
     .into_iter()
     .filter_map(|row| {
         let key = (row.endpoint.endpoint_id.clone(), row.agent.pane_id.clone());
         let mut agent = rendered_rows.remove(&key)?;
         agent.focused &= row.endpoint.endpoint_id == active_endpoint_id;
+        agent.stashed = row
+            .endpoint
+            .agent_presentation
+            .is_stashed(&row.agent.pane_id);
         Some(EndpointAgentRow {
             endpoint_id: row.endpoint.endpoint_id.clone(),
             machine_label: row.endpoint.label.to_owned(),
             stale: row.endpoint.stale(),
             agent,
         })
+    })
+    .collect::<Vec<_>>()
+    .into_iter()
+    .scan(0usize, |online_index, mut row| {
+        // `focus_agent` indexes online agents only, so hints skip stale rows.
+        if !row.stale && !config.keybinds.keybinds.focus_agent.is_empty() {
+            *online_index += 1;
+            row.agent.hint = (*online_index <= 9).then_some(*online_index);
+        }
+        Some(row)
     })
     .collect()
 }

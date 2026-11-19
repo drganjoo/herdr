@@ -574,6 +574,15 @@ impl ClientShellState {
         if boot_changed {
             self.retire_endpoint_notifications(endpoint_id);
         }
+        if !snapshot.panes.is_empty() {
+            if let Some(stashed) = self.stashed_agents.get_mut(endpoint_id) {
+                stashed
+                    .retain(|pane_id| snapshot.panes.iter().any(|pane| &pane.pane_id == pane_id));
+            }
+        }
+        self.endpoints[index]
+            .agent_presentation
+            .set_stashed(self.stashed_agents.get(endpoint_id));
         self.endpoints[index]
             .agent_presentation
             .project_snapshot_for_generation(&mut snapshot, generation);

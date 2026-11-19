@@ -7,7 +7,15 @@ Herdr is built for running more than one coding agent at a time. Each agent stay
 
 To coordinate agents from scripts or from another agent, see [Agent automation](/docs/agent-automation/).
 
-When an agent finishes working, its sidebar entry shows a pink-red background for 10 seconds, including while its pane is focused.
+When an agent finishes working, its sidebar card pulses for a few seconds, then shows a pink-red background for the rest of 10 seconds, including while its pane is focused.
+
+## Agent cards
+
+Each agent in the sidebar is a bordered card. Finished and blocked agents need you: their card gets a heavy border in the status color and moves to the top of the agent panel. Press `prefix+a` to jump to the agent that has been waiting longest; press it again to cycle through the rest.
+
+Press `prefix+shift+s` on an agent to stash it. A stashed agent collapses to one dim line at the bottom of the panel, keeps running, and never counts as needing attention. Press the same key on it to bring it back. Stashed agents are remembered per machine across restarts.
+
+When `keys.focus_agent` is bound, for example to `"prefix+alt+1..9"`, each card shows its index in the top-right corner. Card behavior is configured under `[ui.sidebar.agents.cards]`; set `enabled = false` to return to compact rows.
 
 ## Supported agents
 

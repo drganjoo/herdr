@@ -742,6 +742,7 @@ fn render_navigator_overlay(
                 ClientNavigatorFilter::Working => "working",
                 ClientNavigatorFilter::Idle => "idle",
                 ClientNavigatorFilter::Done => "done",
+                ClientNavigatorFilter::Attention => "needs you",
             }
         )
     } else if n.query.is_empty() {
@@ -753,14 +754,24 @@ fn render_navigator_overlay(
         .iter()
         .filter(|row| matches!(row.target, ClientNavigatorTarget::Pane { .. }))
         .count();
+    let waiting = rows
+        .iter()
+        .filter(|row| navigator_row_needs_attention(row))
+        .count();
     let count = format!(
-        "{terminal_count} {}",
+        "{}{terminal_count} {}",
+        if waiting > 0 {
+            format!("{waiting} need you · ")
+        } else {
+            String::new()
+        },
         if terminal_count == 1 {
             "terminal"
         } else {
             "terminals"
         }
     );
+    let now_ms = super::agent_sidebar::unix_now_ms();
     put_text(
         b,
         i.x,
@@ -836,7 +847,8 @@ fn render_navigator_overlay(
     {
         let rect = Rect::new(body.x, body.y + (ix - scroll) as u16, row_width, 1);
         row_hits.push((rect, r.target.clone()));
-        let st = if r.stale {
+        let attention = navigator_row_needs_attention(r);
+        let st = if r.stale || (r.stashed && ix != selected) {
             Style::default()
                 .fg(p.overlay0)
                 .bg(if ix == selected {
@@ -887,7 +899,7 @@ fn render_navigator_overlay(
         b.set_style(rect, st);
         let columns = if r.status.is_some() {
             if rect.width >= 64 {
-                24
+                28
             } else if rect.width >= 36 {
                 12
             } else {
@@ -904,6 +916,41 @@ fn render_navigator_overlay(
             &label,
             st,
         );
+        // What the agent says it is doing, after its location.
+        if let Some(title) = r.title.as_deref() {
+            let start = rect
+                .x
+                .saturating_add(display_width(&label))
+                .saturating_add(2);
+            let end = rect.right().saturating_sub(columns + 1);
+            if end > start + 4 {
+                put_text(
+                    b,
+                    start,
+                    rect.y,
+                    end - start,
+                    &format!("— {title}"),
+                    if r.stale || ix == selected {
+                        st.remove_modifier(Modifier::BOLD)
+                    } else {
+                        st.fg(p.subtext0)
+                    },
+                );
+            }
+        }
+        // A bar in the status colour marks agents waiting on the user.
+        if attention && ix != selected {
+            if let Some(status) = r.status {
+                put_text(
+                    b,
+                    rect.x,
+                    rect.y,
+                    1,
+                    "▌",
+                    Style::default().fg(status_color(status, p)).bg(p.panel_bg),
+                );
+            }
+        }
         if is_pane {
             put_text(
                 b,
@@ -938,6 +985,14 @@ fn render_navigator_overlay(
             } else {
                 st.fg(p.overlay0)
             };
+            let state_style = if attention && ix != selected {
+                Style::default()
+                    .fg(status_color(status, p))
+                    .bg(p.panel_bg)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                meta_style
+            };
             if columns > 0 {
                 put_text(
                     b,
@@ -948,19 +1003,15 @@ fn render_navigator_overlay(
                     meta_style,
                 );
             }
-            if columns == 24 {
-                put_text(
-                    b,
-                    rect.right() - 11,
-                    rect.y,
-                    11,
-                    if r.agent.is_some() {
-                        status_text(status)
-                    } else {
-                        "shell"
-                    },
-                    meta_style,
-                );
+            if columns == 28 {
+                let state = if r.agent.is_none() {
+                    "shell".to_owned()
+                } else if r.stashed {
+                    "stashed".to_owned()
+                } else {
+                    navigator_state_text(status, r.completed_at, now_ms)
+                };
+                put_text(b, rect.right() - 15, rect.y, 15, &state, state_style);
             }
         }
         let machine_status = match &r.target {
@@ -1005,12 +1056,23 @@ fn render_navigator_overlay(
         crate::ui::render_scrollbar_buffer(b, metrics, track, p.overlay0, p.overlay1, "▐");
     }
     if let Some(r) = rows.get(selected) {
+        let (first, second) = match r.title.as_deref() {
+            Some(title) => (
+                title.to_owned(),
+                if r.meta.is_empty() {
+                    r.detail.clone()
+                } else {
+                    format!("{} · {}", r.detail, r.meta)
+                },
+            ),
+            None => (r.detail.clone(), r.meta.clone()),
+        };
         put_text(
             b,
             i.x,
             i.bottom() - 3,
             i.width,
-            &format!(" {}", r.detail),
+            &format!(" {first}"),
             Style::default().fg(p.subtext0).bg(p.panel_bg),
         );
         put_text(
@@ -1018,7 +1080,7 @@ fn render_navigator_overlay(
             i.x,
             i.bottom() - 2,
             i.width,
-            &format!(" {}", r.meta),
+            &format!(" {second}"),
             Style::default().fg(p.overlay0).bg(p.panel_bg),
         );
     }
@@ -1030,7 +1092,7 @@ fn render_navigator_overlay(
         if n.search_focused {
             " search type · move ↑↓/ctrl+n/p · open enter · back esc"
         } else {
-            " ↑↓/j/k rows · ←→ workspace · / search · a/b/w/i/d filter · enter open · esc close"
+            " ↑↓/j/k rows · ←→ workspace · / search · n needs you · a/b/w/i/d filter · enter open · esc close"
         },
         Style::default().fg(p.overlay0).bg(p.panel_bg),
     );
@@ -1049,6 +1111,37 @@ fn render_navigator_overlay(
         cursor,
         ..OverlayRender::default()
     })
+}
+
+fn navigator_row_needs_attention(row: &ClientNavigatorRow) -> bool {
+    row.agent.is_some()
+        && !row.stale
+        && row
+            .status
+            .is_some_and(|status| super::agent_sidebar::needs_attention(status, row.stashed))
+}
+
+/// Status with how long ago the agent finished, e.g. `done 3m ago`.
+fn navigator_state_text(
+    status: crate::api::schema::AgentStatus,
+    completed_at: Option<u64>,
+    now_ms: u64,
+) -> String {
+    let label = status_text(status);
+    let working = status == crate::api::schema::AgentStatus::Working;
+    match completed_at.filter(|_| !working) {
+        Some(time) => {
+            let seconds = now_ms.saturating_sub(time) / 1000;
+            let age = match seconds {
+                0..60 => "now".to_owned(),
+                60..3600 => format!("{}m ago", seconds / 60),
+                3600..86400 => format!("{}h ago", seconds / 3600),
+                _ => format!("{}d ago", seconds / 86400),
+            };
+            format!("{label} {age}")
+        }
+        None => label.to_owned(),
+    }
 }
 
 fn help_lines(

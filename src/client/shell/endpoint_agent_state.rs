@@ -12,6 +12,8 @@ pub(super) struct EndpointAgentPresentation {
     completed: HashMap<String, u64>,
     completed_at_unix_ms: HashMap<String, u64>,
     working: HashSet<String>,
+    /// Mirror of the user-owned stash for this machine; survives server restarts.
+    stashed: HashSet<String>,
     pending_completions: Option<(
         Option<u64>,
         crate::protocol::endpoint::EndpointAgentCompletions,
@@ -171,6 +173,21 @@ impl EndpointAgentPresentation {
 
     pub(super) fn has_completion_times(&self) -> bool {
         !self.completed_at_unix_ms.is_empty()
+    }
+
+    pub(super) fn set_stashed(&mut self, stashed: Option<&HashSet<String>>) {
+        self.stashed = stashed.cloned().unwrap_or_default();
+    }
+
+    pub(super) fn is_stashed(&self, pane_id: &str) -> bool {
+        self.stashed.contains(pane_id)
+    }
+
+    /// Whether any completion is still inside its pulse window.
+    pub(super) fn completion_flash_active(&self, now_ms: u64, flash_ms: u64) -> bool {
+        self.completed_at_unix_ms
+            .values()
+            .any(|completed| now_ms.saturating_sub(*completed) < flash_ms)
     }
 
     pub(super) fn completion_highlight_expired(&self, now_ms: u64, elapsed_ms: u64) -> bool {

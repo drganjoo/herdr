@@ -204,12 +204,28 @@ impl ClientShellState {
             scroll: 0,
             filter: None,
         };
+        // Start on the agent that has waited longest for the user; fall back
+        // to the focused pane when nothing needs attention.
+        let waiting = super::agent_attention::attention_targets(
+            &self.endpoints,
+            &self.active_endpoint_id,
+            self.config.agent_panel_sort,
+        )
+        .into_iter()
+        .next()
+        .map(|target| ClientNavigatorTarget::Pane {
+            endpoint_id: target.endpoint_id,
+            pane_id: target.pane_id,
+        });
         let rows =
             render::client_navigator_rows(&self.endpoints, &self.active_endpoint_id, &navigator);
-        navigator.selected = rows
-            .iter()
-            .find(|row| row.current)
-            .map(|row| row.target.clone());
+        navigator.selected = waiting
+            .filter(|target| rows.iter().any(|row| row.target == *target))
+            .or_else(|| {
+                rows.iter()
+                    .find(|row| row.current)
+                    .map(|row| row.target.clone())
+            });
         self.overlay = Some(ClientShellOverlay::Navigator(navigator));
     }
 
@@ -764,6 +780,9 @@ impl ClientShellState {
                 KeyCode::Char('w') if modifiers.is_empty() => Some(ClientNavigatorFilter::Working),
                 KeyCode::Char('i') if modifiers.is_empty() => Some(ClientNavigatorFilter::Idle),
                 KeyCode::Char('d') if modifiers.is_empty() => Some(ClientNavigatorFilter::Done),
+                KeyCode::Char('n') if modifiers.is_empty() => {
+                    Some(ClientNavigatorFilter::Attention)
+                }
                 _ => None,
             } {
                 if let Some(ClientShellOverlay::Navigator(navigator)) = self.overlay.as_mut() {

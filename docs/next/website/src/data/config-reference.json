@@ -629,7 +629,19 @@
           "key": "keys.focus_agent",
           "type": "keybinding",
           "default": "unset",
-          "description": "Focus an agent by index 1-9. Unset by default."
+          "description": "Focus an agent by index 1-9. Unset by default. When bound, agent cards show their index."
+        },
+        {
+          "key": "keys.next_attention_agent",
+          "type": "keybinding",
+          "default": "\"prefix+a\"",
+          "description": "Focus the next agent that needs attention (finished or blocked), oldest first. Stashed agents are skipped."
+        },
+        {
+          "key": "keys.toggle_stash_agent",
+          "type": "keybinding",
+          "default": "\"prefix+shift+s\"",
+          "description": "Stash or restore the focused agent. Stashed agents collapse to one line at the bottom of the agent panel and never need attention."
         },
         {
           "key": "keys.remote_image_paste",
@@ -874,7 +886,7 @@
         {
           "key": "ui.sidebar_width",
           "type": "integer",
-          "default": "26",
+          "default": "40",
           "description": "Default expanded sidebar width in columns. Auto-scales based on workspace names."
         },
         {
@@ -886,7 +898,7 @@
         {
           "key": "ui.sidebar_max_width",
           "type": "integer",
-          "default": "36",
+          "default": "56",
           "description": "Maximum sidebar width (columns) when expanded."
         },
         {
@@ -1071,6 +1083,24 @@
           "type": "integer",
           "default": "0",
           "description": "Blank terminal rows between expanded Agent sidebar entries. Set to 1 to restore the previous spacing."
+        },
+        {
+          "key": "ui.sidebar.agents.cards.enabled",
+          "type": "boolean",
+          "default": "true",
+          "description": "Draw each agent as a bordered card. Agents that need attention get a heavy border in their status color."
+        },
+        {
+          "key": "ui.sidebar.agents.cards.attention_first",
+          "type": "boolean",
+          "default": "true",
+          "description": "Keep finished and blocked agents at the top of the agent panel. An explicit agent view sort takes precedence."
+        },
+        {
+          "key": "ui.sidebar.agents.cards.flash_seconds",
+          "type": "integer",
+          "default": "4",
+          "description": "Seconds a newly finished agent card pulses before holding a steady highlight."
         },
         {
           "key": "ui.sidebar.agents.rows",

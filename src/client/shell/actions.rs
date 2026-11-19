@@ -169,6 +169,9 @@ impl ClientShellState {
                     }
                     return;
                 }
+                if self.handle_agent_attention_action(action, outcome) {
+                    return;
+                }
                 if self.handle_endpoint_navigation(action, outcome) {
                     return;
                 }
@@ -893,6 +896,11 @@ impl ClientShellState {
                 let agents = super::agent_sidebar::ordered_agent_pane_ids(
                     snapshot,
                     self.config.agent_panel_sort,
+                    self.endpoints
+                        .iter()
+                        .find(|endpoint| endpoint.endpoint_id == self.active_endpoint_id)
+                        .map(|endpoint| &endpoint.agent_presentation),
+                    self.config.agents.cards.attention_first,
                 );
                 Some(Method::PaneFocus(PaneTarget {
                     pane_id: agents.get(index)?.clone(),
@@ -902,6 +910,11 @@ impl ClientShellState {
                 let agents = super::agent_sidebar::ordered_agent_pane_ids(
                     snapshot,
                     self.config.agent_panel_sort,
+                    self.endpoints
+                        .iter()
+                        .find(|endpoint| endpoint.endpoint_id == self.active_endpoint_id)
+                        .map(|endpoint| &endpoint.agent_presentation),
+                    self.config.agents.cards.attention_first,
                 );
                 if agents.is_empty() {
                     return None;

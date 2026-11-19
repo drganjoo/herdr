@@ -54,6 +54,9 @@ In workspace navigation (`prefix+w`), use `j`/`k` or Down/Up to select a
 workspace and Enter to switch. Plain `h`/`l` focus panes horizontally;
 `Alt+j`/`Alt+k` focus panes vertically.
 
+`prefix+a` focuses the next agent that needs attention, oldest first.
+`prefix+shift+s` stashes or restores the focused agent.
+
 A terminal multiplexer sits between your terminal and the programs running inside it. Those programs already use most key combinations: `ctrl+c` interrupts, `ctrl+r` searches history, editors claim nearly everything else. If Herdr grabbed common keys directly, it would break the programs inside it.
 
 The prefix solves this. Press the prefix key, default `ctrl+b`, and the next keypress goes to Herdr instead of your terminal. `prefix+c` means: press `ctrl+b`, release, then press `c`. Herdr reserves one key instead of dozens.
@@ -105,7 +108,7 @@ Workspaces and session:
 
 The full keymap and the binding syntax live in the [keybinding reference](/docs/configuration/#keybindings).
 
-The Goto picker (`prefix+g`) lists each agent or terminal on its own row, grouped by workspace. Split tabs never hide their panes behind another row. Click a row or press Enter to jump directly to it. Press `/` to search names, agent kinds, tabs, workspaces, branches, or paths; use Up/Down or `j/k` to move between rows when not typing a search. Left/Right jumps to the first agent or terminal in the previous/next workspace section, without wrapping. While editing a search, Left/Right moves the text cursor instead. Outside search, `b/w/i/d` filter blocked, working, idle, or done agents, and `a` shows all terminals again. The selected destination's location and path appear below the list. When the list overflows, use the mouse wheel, click the scrollbar track, or drag its thumb to scroll without opening a destination.
+The Goto picker (`prefix+g`) lists each agent or terminal on its own row, grouped by workspace. Split tabs never hide their panes behind another row. Click a row or press Enter to jump directly to it. Press `/` to search names, agent kinds, tabs, workspaces, branches, or paths; use Up/Down or `j/k` to move between rows when not typing a search. Left/Right jumps to the first agent or terminal in the previous/next workspace section, without wrapping. While editing a search, Left/Right moves the text cursor instead. Outside search, `b/w/i/d` filter blocked, working, idle, or done agents, `n` shows only the agents that need you (blocked or done, and not stashed), and `a` shows all terminals again. Each agent row shows what the agent reports it is working on and how long ago it finished, and agents waiting on you are marked with a bar in their status colour. The picker opens on the agent that has waited longest, or on the focused pane when nothing is waiting. The selected destination's title, location and path appear below the list. When the list overflows, use the mouse wheel, click the scrollbar track, or drag its thumb to scroll without opening a destination.
 
 Press Esc or Ctrl+[ to leave workspace navigation. In the Go To picker, `/` also opens search on layouts that require Shift to type it.
 

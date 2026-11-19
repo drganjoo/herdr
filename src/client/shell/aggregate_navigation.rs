@@ -57,7 +57,30 @@ pub(super) fn aggregate_agent_rows<'a>(
     endpoints: &'a [ClientShellEndpoint],
     active_endpoint_id: &ClientEndpointId,
     sort: crate::config::AgentPanelSortConfig,
+    attention_first: bool,
 ) -> Vec<AggregateAgentRow<'a>> {
+    let (mut rows, explicit_sort) =
+        aggregate_agent_rows_unpartitioned(endpoints, active_endpoint_id, sort, attention_first);
+    // An explicit agent-view sort is the user's choice; only stash overrides it.
+    let attention_first = attention_first && !explicit_sort;
+    rows.sort_by_key(|row| {
+        super::agent_sidebar::attention_group(
+            row.agent.agent_status,
+            row.endpoint
+                .agent_presentation
+                .is_stashed(&row.agent.pane_id),
+            attention_first,
+        )
+    });
+    rows
+}
+
+fn aggregate_agent_rows_unpartitioned<'a>(
+    endpoints: &'a [ClientShellEndpoint],
+    active_endpoint_id: &ClientEndpointId,
+    sort: crate::config::AgentPanelSortConfig,
+    attention_first: bool,
+) -> (Vec<AggregateAgentRow<'a>>, bool) {
     let active_index = endpoints
         .iter()
         .position(|endpoint| &endpoint.endpoint_id == active_endpoint_id);
@@ -123,37 +146,42 @@ pub(super) fn aggregate_agent_rows<'a>(
                         &view.sort,
                     )
                 });
-                return rows;
+                return (rows, true);
             }
         }
         sort_aggregate_rows(&mut rows, sort);
-        return rows;
+        return (rows, false);
     }
 
     let mut rows = cached_endpoint_snapshots(endpoints)
         .flat_map(|endpoint| {
-            super::agent_sidebar::ordered_agent_pane_ids(endpoint.snapshot, sort)
-                .into_iter()
-                .filter_map(move |pane_id| {
-                    let agent = endpoint
-                        .snapshot
-                        .agents
-                        .iter()
-                        .find(|agent| agent.pane_id == pane_id)?;
-                    Some(AggregateAgentRow {
-                        recency: endpoint
-                            .agent_recency
-                            .get(&pane_id)
-                            .copied()
-                            .unwrap_or_default(),
-                        endpoint,
-                        agent,
-                    })
+            super::agent_sidebar::ordered_agent_pane_ids(
+                endpoint.snapshot,
+                sort,
+                Some(endpoint.agent_presentation),
+                attention_first,
+            )
+            .into_iter()
+            .filter_map(move |pane_id| {
+                let agent = endpoint
+                    .snapshot
+                    .agents
+                    .iter()
+                    .find(|agent| agent.pane_id == pane_id)?;
+                Some(AggregateAgentRow {
+                    recency: endpoint
+                        .agent_recency
+                        .get(&pane_id)
+                        .copied()
+                        .unwrap_or_default(),
+                    endpoint,
+                    agent,
                 })
+            })
         })
         .collect::<Vec<_>>();
     sort_aggregate_rows(&mut rows, sort);
-    rows
+    (rows, false)
 }
 
 fn sort_aggregate_rows(
@@ -264,8 +292,9 @@ pub(super) fn online_agent_targets(
     endpoints: &[ClientShellEndpoint],
     active_endpoint_id: &ClientEndpointId,
     sort: crate::config::AgentPanelSortConfig,
+    attention_first: bool,
 ) -> Vec<AggregateAgentTarget> {
-    aggregate_agent_rows(endpoints, active_endpoint_id, sort)
+    aggregate_agent_rows(endpoints, active_endpoint_id, sort, attention_first)
         .into_iter()
         .filter(|row| !row.endpoint.stale())
         .map(|row| AggregateAgentTarget {
@@ -281,11 +310,14 @@ pub(super) fn navigator_rows(
     navigator: &ClientNavigatorOverlay,
 ) -> Vec<ClientNavigatorRow> {
     let query = navigator.query.trim().to_lowercase();
-    let filter = |status| match navigator.filter {
+    let filter = |status, stashed| match navigator.filter {
         Some(ClientNavigatorFilter::Blocked) => status == crate::api::schema::AgentStatus::Blocked,
         Some(ClientNavigatorFilter::Working) => status == crate::api::schema::AgentStatus::Working,
         Some(ClientNavigatorFilter::Idle) => status == crate::api::schema::AgentStatus::Idle,
         Some(ClientNavigatorFilter::Done) => status == crate::api::schema::AgentStatus::Done,
+        Some(ClientNavigatorFilter::Attention) => {
+            super::agent_sidebar::needs_attention(status, stashed)
+        }
         None => true,
     };
     let words = query.split_whitespace().collect::<Vec<_>>();
@@ -387,7 +419,13 @@ pub(super) fn navigator_rows(
                             .as_deref()
                             .or(pane.cwd.as_deref())
                             .unwrap_or_default();
-                        if filter(status)
+                        let stashed = agent.is_some()
+                            && endpoint.agent_presentation.is_stashed(&pane.pane_id);
+                        let shown_title = title
+                            .map(str::trim)
+                            .filter(|title| !title.is_empty() && !label.contains(title))
+                            .map(str::to_owned);
+                        if filter(status, stashed)
                             && (tab_matches
                                 || text(&label)
                                 || text(meta)
@@ -409,6 +447,11 @@ pub(super) fn navigator_rows(
                                 ),
                                 agent: agent_kind.map(str::to_owned),
                                 status: Some(status),
+                                title: shown_title,
+                                completed_at: agent.and_then(|_| {
+                                    endpoint.agent_presentation.completed_at(&pane.pane_id)
+                                }),
+                                stashed,
                                 stale,
                                 current: endpoint.endpoint_id == *active_endpoint_id
                                     && snapshot.focused_pane_id.as_deref() == Some(&pane.pane_id),
@@ -431,6 +474,9 @@ pub(super) fn navigator_rows(
                         detail: workspace.new_workspace_cwd.clone(),
                         agent: None,
                         status: None,
+                        title: None,
+                        completed_at: None,
+                        stashed: false,
                         stale,
                         current: false,
                         target: ClientNavigatorTarget::Workspace {
@@ -451,6 +497,9 @@ pub(super) fn navigator_rows(
                     detail: String::new(),
                     agent: None,
                     status: None,
+                    title: None,
+                    completed_at: None,
+                    stashed: false,
                     stale,
                     current: false,
                     target: ClientNavigatorTarget::Machine {
