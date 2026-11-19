@@ -1833,12 +1833,17 @@ impl ClientShellState {
     }
 
     pub(crate) fn tick_completion_ages(&self, now: std::time::Instant) -> bool {
-        self.last_composed_at
-            .is_some_and(|last| now.saturating_duration_since(last).as_secs() >= 60)
-            && self
-                .endpoints
-                .iter()
-                .any(|endpoint| endpoint.agent_presentation.has_completion_times())
+        let Some(last) = self.last_composed_at else {
+            return false;
+        };
+        let elapsed = now.saturating_duration_since(last);
+        let now_ms = super::agent_sidebar::unix_now_ms();
+        let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
+        self.endpoints.iter().any(|endpoint| {
+            let presentation = &endpoint.agent_presentation;
+            (elapsed.as_secs() >= 60 && presentation.has_completion_times())
+                || presentation.completion_highlight_expired(now_ms, elapsed_ms)
+        })
     }
 
     pub(crate) fn tick_copy_feedback(&mut self, now: std::time::Instant) -> bool {

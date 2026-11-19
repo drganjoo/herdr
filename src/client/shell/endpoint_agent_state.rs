@@ -3,6 +3,8 @@ use std::collections::{HashMap, HashSet};
 use crate::api::schema::AgentStatus;
 use crate::protocol::{ClientShellAgent, ClientShellSnapshot, PaneSurfaceFrame};
 
+pub(super) const COMPLETION_HIGHLIGHT_MS: u64 = 10_000;
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct EndpointAgentPresentation {
     boot_id: Option<String>,
@@ -171,6 +173,14 @@ impl EndpointAgentPresentation {
         !self.completed_at_unix_ms.is_empty()
     }
 
+    pub(super) fn completion_highlight_expired(&self, now_ms: u64, elapsed_ms: u64) -> bool {
+        let previous_ms = now_ms.saturating_sub(elapsed_ms);
+        self.completed_at_unix_ms.values().any(|completed| {
+            let deadline = completed.saturating_add(COMPLETION_HIGHLIGHT_MS);
+            previous_ms < deadline && deadline <= now_ms
+        })
+    }
+
     pub(super) fn seen(&self, agent: &ClientShellAgent) -> bool {
         self.completed.get(&agent.pane_id).is_none_or(|completion| {
             self.acknowledged
@@ -221,6 +231,18 @@ fn project_aggregate_status(snapshot: &mut ClientShellSnapshot) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn completion_highlight_repaints_once_when_deadline_passes() {
+        let mut presentation = EndpointAgentPresentation::default();
+        presentation
+            .completed_at_unix_ms
+            .insert("pane".into(), 100_000);
+        assert!(!presentation.completion_highlight_expired(109_999, 100));
+        assert!(presentation.completion_highlight_expired(110_000, 100));
+        assert!(presentation.completion_highlight_expired(110_050, 100));
+        assert!(!presentation.completion_highlight_expired(110_100, 100));
+    }
     use crate::protocol::{
         endpoint::EndpointAgentCompletions, FrameData, PaneSurfacePane, SurfaceRect,
     };

@@ -16,6 +16,7 @@ pub(super) struct AgentRow {
     pub(super) focused: bool,
     pub(super) rows: Vec<Vec<crate::ui::ResolvedToken>>,
     pub(super) recently_completed: bool,
+    pub(super) completion_highlight: bool,
 }
 
 pub(super) fn ordered_agent_pane_ids(
@@ -355,6 +356,9 @@ pub(super) fn agent_row_with_completion(
         focused: agent.focused,
         rows,
         recently_completed: age.is_some_and(|seconds| seconds < 300),
+        completion_highlight: completed_at.is_some_and(|time| {
+            now_ms.saturating_sub(time) < super::endpoint_agent_state::COMPLETION_HIGHLIGHT_MS
+        }),
     })
 }
 
@@ -365,7 +369,9 @@ pub(super) fn render_agent_row(
     config: &ClientShellConfig,
 ) {
     let palette = &config.palette;
-    let row_style = if row.focused {
+    let row_style = if row.completion_highlight {
+        Style::default().bg(completion_background(palette))
+    } else if row.focused {
         Style::default().bg(palette.active_row_bg)
     } else {
         Style::default()
@@ -418,6 +424,18 @@ pub(super) fn render_agent_row(
     }
 }
 
+fn completion_background(palette: &crate::app::state::Palette) -> ratatui::style::Color {
+    use ratatui::style::Color;
+    match (palette.panel_bg, palette.red) {
+        (Color::Rgb(r, g, b), Color::Rgb(red, green, blue)) => Color::Rgb(
+            ((u16::from(r) * 3 + u16::from(red)) / 4) as u8,
+            ((u16::from(g) * 3 + u16::from(green)) / 4) as u8,
+            ((u16::from(b) * 3 + u16::from(blue)) / 4) as u8,
+        ),
+        _ => palette.red,
+    }
+}
+
 fn put_text(buffer: &mut Buffer, x: u16, y: u16, width: u16, text: &str, style: Style) {
     for (offset, character) in text.chars().take(width as usize).enumerate() {
         if let Some(cell) = buffer.cell_mut((x + offset as u16, y)) {
@@ -465,6 +483,48 @@ fn completion_text(status: crate::api::schema::AgentStatus, age_seconds: u64) ->
 #[cfg(test)]
 mod completion_tests {
     use super::*;
+
+    #[test]
+    fn completion_background_overrides_focus_for_ten_seconds() {
+        let config = ClientShellConfig::from_config(&crate::config::Config::default());
+        let mut snapshot = super::super::tests::snapshot();
+        snapshot.agents = vec![crate::protocol::ClientShellAgent {
+            pane_id: "pane".into(),
+            workspace_id: "ws_1".into(),
+            tab_id: "tab_1".into(),
+            name: None,
+            display_agent: None,
+            agent: Some("codex".into()),
+            title: None,
+            terminal_title: None,
+            terminal_title_stripped: None,
+            agent_status: crate::api::schema::AgentStatus::Idle,
+            state_change_seq: 1,
+            state_labels: Vec::new(),
+            tokens: Vec::new(),
+            focused: true,
+        }];
+        for focused in [false, true] {
+            snapshot.agents[0].focused = focused;
+            for (now, highlighted) in [(100_000, true), (109_999, true), (110_000, false)] {
+                let row =
+                    agent_row_with_completion(&snapshot, "pane", &config, None, Some(100_000), now)
+                        .unwrap();
+                assert_eq!(row.completion_highlight, highlighted);
+                let area = Rect::new(0, 0, 40, row.rows.len() as u16);
+                let mut buffer = Buffer::empty(area);
+                render_agent_row(&mut buffer, area, &row, &config);
+                let expected = if highlighted {
+                    completion_background(&config.palette)
+                } else if focused {
+                    config.palette.active_row_bg
+                } else {
+                    ratatui::style::Color::Reset
+                };
+                assert_eq!(buffer[(39, 0)].bg, expected);
+            }
+        }
+    }
 
     #[test]
     fn completion_age_formats_boundaries() {
