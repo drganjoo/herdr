@@ -50,6 +50,10 @@ uses Herdr's existing copy mode rather than duplicating Zellij's selection model
 
 ## What the prefix is
 
+In workspace navigation (`prefix+w`), use `j`/`k` or Down/Up to select a
+workspace and Enter to switch. Plain `h`/`l` focus panes horizontally;
+`Alt+j`/`Alt+k` focus panes vertically.
+
 A terminal multiplexer sits between your terminal and the programs running inside it. Those programs already use most key combinations: `ctrl+c` interrupts, `ctrl+r` searches history, editors claim nearly everything else. If Herdr grabbed common keys directly, it would break the programs inside it.
 
 The prefix solves this. Press the prefix key, default `ctrl+b`, and the next keypress goes to Herdr instead of your terminal. `prefix+c` means: press `ctrl+b`, release, then press `c`. Herdr reserves one key instead of dozens.

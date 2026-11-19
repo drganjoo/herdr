@@ -54,6 +54,46 @@ fn assert_selected(state: &ClientShellState, endpoint: &ClientEndpointId, worksp
     );
 }
 
+#[test]
+fn vim_keys_select_workspaces_across_machines_without_focusing_panes() {
+    let (mut state, remote) = navigation_state(workspaces(2));
+    enter_navigation(&mut state);
+    preview_key(&mut state, b"j");
+    assert_selected(&state, &ClientEndpointId::Local, "ws_2");
+    preview_key(&mut state, b"j");
+    assert_selected(&state, &remote, "ws_1");
+    preview_key(&mut state, b"k");
+    assert_selected(&state, &ClientEndpointId::Local, "ws_2");
+    preview_key(&mut state, b"k");
+    assert_selected(&state, &ClientEndpointId::Local, "ws_1");
+    preview_key(&mut state, b"\x1b[B");
+    assert_selected(&state, &ClientEndpointId::Local, "ws_2");
+    preview_key(&mut state, b"\x1b[A");
+    assert_selected(&state, &ClientEndpointId::Local, "ws_1");
+    preview_key(&mut state, b"\x1b");
+    assert_eq!(state.mode, ClientShellMode::Terminal);
+    assert_eq!(state.focused_pane_id().as_deref(), Some("pane_1"));
+}
+
+#[test]
+fn alt_j_k_keep_vertical_pane_focus_in_workspace_navigation() {
+    for (key, direction) in [
+        (b'j', crate::api::schema::PaneDirection::Down),
+        (b'k', crate::api::schema::PaneDirection::Up),
+    ] {
+        let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+        state.set_snapshot(Box::new(workspaces(2)));
+        enter_navigation(&mut state);
+        let outcome = state.handle_input_bytes(&[0x1b, key]);
+        assert!(
+            matches!(&outcome.actions[..], [ClientShellAction::Endpoint { request, .. }]
+            if matches!(&request.method, crate::api::schema::Method::PaneFocusDirection(params) if params.direction == direction))
+        );
+        assert_eq!(state.mode, ClientShellMode::Navigate);
+        assert_selected(&state, &ClientEndpointId::Local, "ws_1");
+    }
+}
+
 fn workspace_rect(state: &ClientShellState, endpoint: &ClientEndpointId, workspace: &str) -> Rect {
     state
         .hits

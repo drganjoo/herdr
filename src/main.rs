@@ -195,11 +195,11 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 
 # Navigate-mode movement. These local shortcuts win while navigate mode is open.
 # They are independent from focus_pane_*. Do not include prefix+, esc, enter, tab, or 1..9 here.
-# navigate_workspace_up = "up"
-# navigate_workspace_down = "down"
+# navigate_workspace_up = ["up", "k"]
+# navigate_workspace_down = ["down", "j"]
 # navigate_pane_left = "h"      # left arrow always focuses the pane to the left
-# navigate_pane_down = "j"
-# navigate_pane_up = "k"
+# navigate_pane_down = "alt+j"
+# navigate_pane_up = "alt+k"
 # navigate_pane_right = "l"     # right arrow always focuses the pane to the right
 
 # Custom commands use the same binding syntax.

@@ -550,13 +550,13 @@
         {
           "key": "keys.navigate_workspace_up",
           "type": "keybinding",
-          "default": "\"up\"",
+          "default": "[\"up\", \"k\"]",
           "description": "Move workspace selection up in navigate mode."
         },
         {
           "key": "keys.navigate_workspace_down",
           "type": "keybinding",
-          "default": "\"down\"",
+          "default": "[\"down\", \"j\"]",
           "description": "Move workspace selection down in navigate mode."
         },
         {
@@ -568,13 +568,13 @@
         {
           "key": "keys.navigate_pane_down",
           "type": "keybinding",
-          "default": "\"j\"",
+          "default": "\"alt+j\"",
           "description": "Focus the pane below in navigate mode."
         },
         {
           "key": "keys.navigate_pane_up",
           "type": "keybinding",
-          "default": "\"k\"",
+          "default": "\"alt+k\"",
           "description": "Focus the pane above in navigate mode."
         },
         {
