@@ -652,7 +652,9 @@ fn print_report(report: &Report) {
 // Remaining: Alt+], Alt+Shift+P/X, Alt+^, Alt+_ behind legacy hosts. Their bytes
 // also start host replies, so they are never forwarded and the reply-tail
 // discard can swallow the next keystroke (#344).
-const KEYBOARD_FAILURES_BASELINE: usize = 60;
+// Plus 80 alt+h/j/k/l cases on kitty hosts: those are default focus_pane_*
+// bindings, so Herdr consumes them instead of forwarding them to the pane.
+const KEYBOARD_FAILURES_BASELINE: usize = 140;
 const MOUSE_FAILURES_BASELINE: usize = 96;
 // Remaining: legacy hosts split right after ESC[, which is also Alt+[.
 const SPLIT_IDLE_MISMATCH_BASELINE: usize = 207;

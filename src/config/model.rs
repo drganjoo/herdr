@@ -417,13 +417,13 @@ pub struct KeysConfig {
     pub clear_pane: BindingConfig,
     /// Enter keyboard copy mode for the focused pane. Default: "prefix+[".
     pub copy_mode: BindingConfig,
-    /// Focus the pane to the left. Default: "prefix+h".
+    /// Focus the pane to the left. Default: ["prefix+h", "alt+h"].
     pub focus_pane_left: BindingConfig,
-    /// Focus the pane below. Default: "prefix+j".
+    /// Focus the pane below. Default: ["prefix+j", "alt+j"].
     pub focus_pane_down: BindingConfig,
-    /// Focus the pane above. Default: "prefix+k".
+    /// Focus the pane above. Default: ["prefix+k", "alt+k"].
     pub focus_pane_up: BindingConfig,
-    /// Focus the pane to the right. Default: "prefix+l".
+    /// Focus the pane to the right. Default: ["prefix+l", "alt+l"].
     pub focus_pane_right: BindingConfig,
     /// Swap the focused pane with the pane to the left. Default: "prefix+shift+h".
     pub swap_pane_left: BindingConfig,
@@ -1174,10 +1174,10 @@ impl Default for KeysConfig {
             edit_scrollback: BindingConfig::one("prefix+e"),
             clear_pane: BindingConfig::default(),
             copy_mode: BindingConfig::one("prefix+["),
-            focus_pane_left: BindingConfig::one("prefix+h"),
-            focus_pane_down: BindingConfig::one("prefix+j"),
-            focus_pane_up: BindingConfig::one("prefix+k"),
-            focus_pane_right: BindingConfig::one("prefix+l"),
+            focus_pane_left: BindingConfig::Many(vec!["prefix+h".into(), "alt+h".into()]),
+            focus_pane_down: BindingConfig::Many(vec!["prefix+j".into(), "alt+j".into()]),
+            focus_pane_up: BindingConfig::Many(vec!["prefix+k".into(), "alt+k".into()]),
+            focus_pane_right: BindingConfig::Many(vec!["prefix+l".into(), "alt+l".into()]),
             swap_pane_left: BindingConfig::one("prefix+shift+h"),
             swap_pane_down: BindingConfig::one("prefix+shift+j"),
             swap_pane_up: BindingConfig::one("prefix+shift+k"),
