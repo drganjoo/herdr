@@ -38,6 +38,12 @@ impl App {
                 segment_index,
                 result,
             } => self.handle_tab_bar_command_finished(generation, segment_index, result),
+            AppEvent::AgentSummaryFinished {
+                terminal_id,
+                session_id,
+                agent,
+                outcome,
+            } => self.handle_agent_summary_finished(terminal_id, session_id, agent, outcome),
             AppEvent::WorktreeReadFinished(result) => {
                 let changes_workspace = matches!(
                     &result.request.method,
@@ -698,6 +704,7 @@ impl App {
         if update.agent_name_changed {
             self.emit_pane_updated(update.ws_idx, update.pane_id);
         }
+        self.note_agent_turn_for_summary(update);
 
         if update.previous_agent_label != update.agent_label || update.agent_released {
             self.emit_event(crate::api::schema::EventEnvelope {
@@ -1150,6 +1157,9 @@ impl App {
             Method::PaneLayout(params) => return self.handle_pane_layout(request.id, params),
             Method::PaneProcessInfo(params) => {
                 return self.handle_pane_process_info(request.id, params);
+            }
+            Method::PaneFindProcess(params) => {
+                return self.handle_pane_find_process(request.id, params);
             }
             Method::LayoutExport(params) => return self.handle_layout_export(request.id, params),
             Method::LayoutApply(params) => return self.handle_layout_apply(request.id, params),
@@ -1793,6 +1803,32 @@ mod tests {
 
         assert_eq!(response["result"]["type"], "pane_process_info");
         assert_eq!(response["result"]["process_info"]["pane_id"], target);
+    }
+
+    #[test]
+    fn pane_find_process_reports_no_pane_for_an_unrelated_process() {
+        let (_api_tx, api_rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(
+            &crate::config::Config::default(),
+            crate::app::AppPolicy::TEST,
+            None,
+            api_rx,
+            crate::api::EventHub::default(),
+        );
+        app.state.workspaces = vec![crate::workspace::Workspace::test_new("find-process")];
+        app.state.ensure_test_terminals();
+        // This test process is not inside any pane.
+        let response = app.handle_api_request(crate::api::schema::Request {
+            id: "find".into(),
+            method: crate::api::schema::Method::PaneFindProcess(
+                crate::api::schema::PaneFindProcessParams {
+                    pid: std::process::id(),
+                },
+            ),
+        });
+        let response: serde_json::Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(response["result"]["type"], "pane_process_found");
+        assert!(response["result"].get("pane_id").is_none(), "{response}");
     }
 
     #[test]

@@ -30,9 +30,17 @@ impl AgentRow {
     pub(super) fn needs_attention(&self) -> bool {
         needs_attention(self.status, self.stashed)
     }
+
+    /// Blocked on the user (a question or permission prompt): keep the
+    /// highlight steady until it is answered instead of fading like a finish.
+    pub(super) fn awaiting_input(&self) -> bool {
+        self.status == crate::api::schema::AgentStatus::Blocked && !self.stashed
+    }
 }
 
 const FLASH_PHASE_MS: u64 = 500;
+/// Pane token the server's summarizer writes (see `app::agent_summary`).
+const SUMMARY_TOKEN: &str = "summary";
 
 /// Lines an agent entry occupies in the panel.
 pub(super) fn agent_row_height(row: &AgentRow, config: &ClientShellConfig) -> usize {
@@ -427,6 +435,31 @@ pub(super) fn agent_row_with_completion(
         },
         state_text,
     );
+    // The LLM summary is the card's headline, right under the title row.
+    if let Some(summary) = tokens
+        .get(SUMMARY_TOKEN)
+        .map(|summary| summary.trim())
+        .filter(|summary| !summary.is_empty())
+    {
+        let placed_by_layout = config
+            .agents
+            .rows_for_agent(canonical_agent)
+            .iter()
+            .flatten()
+            .any(|token| token.is_custom(SUMMARY_TOKEN));
+        if config.agents.cards.enabled && config.agents.cards.show_summary && !placed_by_layout {
+            rows.insert(
+                1.min(rows.len()),
+                vec![crate::ui::ResolvedToken {
+                    kind: crate::ui::ResolvedTokenKind::Custom(summary.to_owned()),
+                    style: crate::config::SidebarTokenStyle {
+                        bold: Some(true),
+                        ..Default::default()
+                    },
+                }],
+            );
+        }
+    }
     if completion_label.is_some()
         && !rows
             .iter()
@@ -482,7 +515,7 @@ fn card_background(row: &AgentRow, config: &ClientShellConfig) -> Option<ratatui
     let lit = if row.flashing {
         row.flash_on
     } else {
-        row.completion_highlight
+        row.completion_highlight || row.awaiting_input()
     };
     if lit {
         Some(completion_background(palette))
@@ -607,7 +640,7 @@ fn render_agent_lines(
     let palette = &config.palette;
     let row_style = if title_limit.is_some() {
         Style::default()
-    } else if row.completion_highlight {
+    } else if row.completion_highlight || row.awaiting_input() {
         Style::default().bg(completion_background(palette))
     } else if row.focused {
         Style::default().bg(palette.active_row_bg)
@@ -733,6 +766,8 @@ fn completion_text(status: crate::api::schema::AgentStatus, age_seconds: u64) ->
     };
     if status == crate::api::schema::AgentStatus::Done {
         format!("done · {age}")
+    } else if status == crate::api::schema::AgentStatus::Blocked {
+        format!("asked {age}")
     } else {
         format!("finished {age}")
     }
@@ -780,6 +815,46 @@ mod completion_tests {
                     ratatui::style::Color::Reset
                 };
                 assert_eq!(buffer[(39, 0)].bg, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn blocked_agents_keep_the_highlight_until_answered() {
+        use crate::api::schema::AgentStatus;
+        let palette = ClientShellConfig::from_config(&crate::config::Config::default()).palette;
+        let mut snapshot = super::super::tests::snapshot();
+        snapshot.agents = vec![crate::protocol::ClientShellAgent {
+            pane_id: "pane".into(),
+            workspace_id: "ws_1".into(),
+            tab_id: "tab_1".into(),
+            name: None,
+            display_agent: None,
+            agent: Some("codex".into()),
+            title: None,
+            terminal_title: None,
+            terminal_title_stripped: None,
+            agent_status: AgentStatus::Blocked,
+            state_change_seq: 1,
+            state_labels: Vec::new(),
+            tokens: Vec::new(),
+            focused: true,
+        }];
+        let highlight = completion_background(&palette);
+        for (cards, stashed) in [(true, false), (false, false), (true, true)] {
+            let mut config = ClientShellConfig::from_config(&crate::config::Config::default());
+            config.agents.cards.enabled = cards;
+            let mut row =
+                agent_row_with_completion(&snapshot, "pane", &config, None, None, 1_000_000)
+                    .unwrap();
+            row.stashed = stashed;
+            let area = Rect::new(0, 0, 40, agent_row_height(&row, &config) as u16);
+            let mut buffer = Buffer::empty(area);
+            render_agent_row(&mut buffer, area, &row, &config);
+            if stashed {
+                assert_ne!(buffer[(20, 0)].bg, highlight);
+            } else {
+                assert_eq!(buffer[(20, 0)].bg, highlight, "cards={cards}");
             }
         }
     }

@@ -168,11 +168,15 @@ mod tests {
         }
     }
 
+    /// Keys are sorted so the digest does not depend on whether a dependency
+    /// turned on serde_json's `preserve_order`.
     fn normalized_wire_schema(value: &serde_json::Value) -> serde_json::Value {
         match value {
             serde_json::Value::Object(object) => serde_json::Value::Object(
                 object
                     .iter()
+                    .collect::<BTreeMap<_, _>>()
+                    .into_iter()
                     .filter(|(key, _)| {
                         !matches!(
                             key.as_str(),
@@ -230,7 +234,10 @@ mod tests {
                 "request": normalized_wire_schema(branch),
                 "definitions": selected_definitions,
             });
-            let bytes = serde_json::to_vec(&shape).expect("method shape json");
+            // Normalize the wrapper too: `json!` keeps insertion order when a
+            // dependency turns on serde_json's `preserve_order`.
+            let bytes =
+                serde_json::to_vec(&normalized_wire_schema(&shape)).expect("method shape json");
             digests.insert(method.to_string(), format!("{:x}", Sha256::digest(bytes)));
         }
 
@@ -253,6 +260,10 @@ mod tests {
         assert_eq!(
             actual.remove("pane.link.resolve").as_deref(),
             Some("f5e4a3e01453ae7b188f127ce951c12c20e0bebcc17cc364eeb6d1a01fd5bf81")
+        );
+        assert_eq!(
+            actual.remove("pane.find_process").as_deref(),
+            Some("acfd6c5e25de11f5b4da6ee7f60af97a9577a30aa2cc1b559de03ff6e11f3803")
         );
 
         assert_eq!(

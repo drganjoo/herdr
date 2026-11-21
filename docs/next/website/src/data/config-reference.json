@@ -1103,6 +1103,12 @@
           "description": "Seconds a newly finished agent card pulses before holding a steady highlight."
         },
         {
+          "key": "ui.sidebar.agents.cards.show_summary",
+          "type": "boolean",
+          "default": "true",
+          "description": "Show the agent's LLM summary (the `summary` pane token from `[llm.summaries]`) as a bold line under the card title, unless the row layout already places `$summary`."
+        },
+        {
           "key": "ui.sidebar.agents.rows",
           "type": "list of token rows",
           "default": "[[\"state_icon\", \"machine\", \"workspace\", \"tab\"], [\"agent\"]]",
@@ -1501,6 +1507,66 @@
           "type": "boolean",
           "default": "true",
           "description": "Add keepalive fallbacks and private connection reuse for `herdr --remote`. Set false to run plain ssh unchanged."
+        }
+      ]
+    },
+    {
+      "id": "llm",
+      "title": "LLM",
+      "keys": [
+        {
+          "key": "llm.base_url",
+          "type": "string",
+          "default": "\"\"",
+          "description": "Base URL of an OpenAI-compatible chat completions API, including `/v1` (Ollama, llama.cpp, vLLM, or a hosted provider). Empty disables every LLM feature."
+        },
+        {
+          "key": "llm.model",
+          "type": "string",
+          "default": "\"\"",
+          "description": "Model name sent with each request."
+        },
+        {
+          "key": "llm.api_key",
+          "type": "string",
+          "default": "\"\"",
+          "description": "Bearer token, when the server needs one. Prefer `api_key_env`. No Authorization header is sent when empty."
+        },
+        {
+          "key": "llm.api_key_env",
+          "type": "string",
+          "default": "\"\"",
+          "description": "Environment variable that holds the bearer token; wins over `api_key`."
+        },
+        {
+          "key": "llm.timeout_seconds",
+          "type": "integer",
+          "default": "30",
+          "description": "Seconds to wait for one reply before giving up."
+        },
+        {
+          "key": "llm.summaries.enabled",
+          "type": "boolean",
+          "default": "true",
+          "description": "After a Claude Code or Codex turn, summarize the user's prompt and the agent's reply into a one-line agent title. Needs `base_url` and `model`."
+        },
+        {
+          "key": "llm.summaries.max_chars",
+          "type": "integer",
+          "default": "60",
+          "description": "Hard limit on a summary's length; longer replies are cut at a word boundary."
+        },
+        {
+          "key": "llm.summaries.max_words",
+          "type": "integer",
+          "default": "8",
+          "description": "Words the model is asked to stay within."
+        },
+        {
+          "key": "llm.summaries.journal",
+          "type": "boolean",
+          "default": "true",
+          "description": "Append each summary to `agent-journal.jsonl` in the session data directory, so titles return after a restart or resume and you can review what each agent did."
         }
       ]
     },

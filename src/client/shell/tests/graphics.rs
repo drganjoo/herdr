@@ -269,11 +269,7 @@ fn every_dialog_and_menu_occludes_its_panel_not_the_whole_screen() {
             scroll: 0,
         }),
         ClientShellOverlay::Navigator(ClientNavigatorOverlay {
-            query: TextEditor::default(),
-            search_focused: false,
-            selected: None,
-            scroll: 0,
-            filter: None,
+            ..ClientNavigatorOverlay::default()
         }),
         ClientShellOverlay::WorktreeCreate(ClientWorktreeCreateOverlay {
             source_workspace_id: "ws_1".into(),
@@ -346,6 +342,7 @@ fn every_dialog_and_menu_occludes_its_panel_not_the_whole_screen() {
                 &state.endpoints,
                 &state.active_endpoint_id,
                 &state.config,
+                None,
             ),
         }
         .unwrap();

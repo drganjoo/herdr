@@ -138,6 +138,11 @@ pub enum ResponseResult {
     PaneProcessInfo {
         process_info: PaneProcessInfo,
     },
+    /// Result of `pane.find_process`; no pane when the process is not in one.
+    PaneProcessFound {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pane_id: Option<String>,
+    },
     LayoutExport {
         layout: LayoutDescription,
     },

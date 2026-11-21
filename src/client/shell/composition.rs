@@ -68,6 +68,7 @@ impl ClientShellState {
             reveal_focused_tab: &mut self.reveal_focused_tab,
             sidebar_collapsed: false,
             sidebar_section_split: self.sidebar_section_split,
+            host_stats: self.host_stats.as_ref().map(|(_, stats)| stats),
             tab_drag_insert_index: None,
             selected_workspace_id: self
                 .navigate_workspace_id
@@ -159,6 +160,17 @@ impl ClientShellState {
             self.reveal_mobile_workspace = true;
         }
         self.last_composed_size = Some((cols, rows));
+        // Keep the card of the agent selected in the navigator on screen so
+        // it can light up beside the list.
+        if let Some(ClientShellOverlay::Navigator(navigator)) = self.overlay.as_ref() {
+            if let Some(ClientNavigatorTarget::Pane {
+                endpoint_id,
+                pane_id,
+            }) = navigator.selected.clone()
+            {
+                self.reveal_endpoint_agent(&endpoint_id, &pane_id, self.hits.agent_body.height);
+            }
+        }
         let valid_navigation_target = self.mode == ClientShellMode::Navigate
             && self
                 .navigate_workspace_id
@@ -224,6 +236,7 @@ impl ClientShellState {
                 reveal_focused_tab: &mut self.reveal_focused_tab,
                 sidebar_collapsed: self.sidebar_collapsed,
                 sidebar_section_split: self.sidebar_section_split,
+                host_stats: self.host_stats.as_ref().map(|(_, stats)| stats),
                 tab_drag_insert_index,
                 selected_workspace_id: self
                     .navigate_workspace_id
@@ -662,6 +675,11 @@ impl ClientShellState {
                 self.hits.global_menu_rows = rendered.menu_rows;
                 None
             } else {
+                // The navigator opens beside an expanded sidebar so its rows can
+                // be matched with the agent cards.
+                let navigator_left = (!self.sidebar_collapsed
+                    && !self.hits.sidebar_divider.is_empty())
+                .then(|| self.hits.sidebar_divider.right());
                 let rendered = render::render_client_overlay(
                     &mut composed,
                     overlay,
@@ -669,7 +687,11 @@ impl ClientShellState {
                     &self.endpoints,
                     &self.active_endpoint_id,
                     &self.config,
+                    navigator_left,
                 )?;
+                if let ClientShellOverlay::Navigator(navigator) = overlay {
+                    self.highlight_navigator_card(&mut composed, navigator);
+                }
                 occlusion.cover(rendered.area);
                 self.hits.overlay_primary = rendered.primary;
                 self.hits.overlay_clear = rendered.clear;

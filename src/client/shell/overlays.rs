@@ -40,6 +40,7 @@ pub(crate) fn render_client_overlay(
     endpoints: &[ClientShellEndpoint],
     active_endpoint_id: &ClientEndpointId,
     config: &ClientShellConfig,
+    navigator_left: Option<u16>,
 ) -> Option<OverlayRender> {
     let k = &config.keybinds;
     let p = &config.palette;
@@ -66,7 +67,7 @@ pub(crate) fn render_client_overlay(
         ClientShellOverlay::ConfirmClose(v) => render_confirm_close_overlay(b, v, p),
         ClientShellOverlay::Help(v) => render_help_overlay(b, v, k, p, config.zellij_keymap),
         ClientShellOverlay::Navigator(v) => {
-            render_navigator_overlay(b, v, endpoints, active_endpoint_id, p)
+            render_navigator_overlay(b, v, endpoints, active_endpoint_id, p, navigator_left)
         }
         ClientShellOverlay::Settings(v) => {
             settings_overlay::render_settings_overlay(b, v, s.integration_updates_available, p)
@@ -708,8 +709,16 @@ fn render_navigator_overlay(
     endpoints: &[ClientShellEndpoint],
     active_endpoint_id: &ClientEndpointId,
     p: &Palette,
+    navigator_left: Option<u16>,
 ) -> Option<OverlayRender> {
     let a = b.area;
+    // Beside the sidebar when there is room, so the agent cards stay visible.
+    let a = match navigator_left {
+        Some(left) if left > a.x && a.right().saturating_sub(left) >= 48 => {
+            Rect::new(left, a.y, a.right() - left, a.height)
+        }
+        _ => a,
+    };
     let width = a.width.saturating_sub(4).min(116);
     let height = a.height.saturating_sub(2).min(42);
     if width < 4 || height < 9 {
@@ -873,7 +882,7 @@ fn render_navigator_overlay(
                 )
                 .bg(p.panel_bg)
         };
-        let is_pane = matches!(r.target, ClientNavigatorTarget::Pane { .. });
+        let is_pane = matches!(r.target, ClientNavigatorTarget::Pane { .. }) && !r.agent_entry;
         let connector = if !is_pane {
             ""
         } else if rows
@@ -886,7 +895,13 @@ fn render_navigator_overlay(
         };
         let padding = u16::from(r.depth.saturating_sub(u8::from(is_pane))) * 2 + 1;
         let connector_x = rect.x + padding;
-        let indent = format!("{:width$}{connector}", "", width = usize::from(padding));
+        let indent = if r.agent_entry {
+            // The card's number, so `3` here is the card marked 3.
+            r.hint
+                .map_or_else(|| "   ".to_owned(), |hint| format!(" {hint} "))
+        } else {
+            format!("{:width$}{connector}", "", width = usize::from(padding))
+        };
         let current = if r.current { "◆ " } else { "" };
         let status = r.status.map(status_dot).unwrap_or_default();
         let status_separator = if status.is_empty() { "" } else { " " };
@@ -916,8 +931,24 @@ fn render_navigator_overlay(
             &label,
             st,
         );
-        // What the agent says it is doing, after its location.
-        if let Some(title) = r.title.as_deref() {
+        // Agent entries show where they live (and the matched process);
+        // tree rows show what the agent says it is doing.
+        let trailing = if r.agent_entry {
+            let pid = r.matched_pid.map(|pid| format!("pid {pid}"));
+            [pid.as_deref(), r.location.as_deref()]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" · ")
+        } else {
+            match (r.matched_pid, r.title.as_deref()) {
+                (Some(pid), Some(title)) => format!("— pid {pid} · {title}"),
+                (Some(pid), None) => format!("— pid {pid}"),
+                (None, Some(title)) => format!("— {title}"),
+                (None, None) => String::new(),
+            }
+        };
+        if !trailing.is_empty() {
             let start = rect
                 .x
                 .saturating_add(display_width(&label))
@@ -929,7 +960,7 @@ fn render_navigator_overlay(
                     start,
                     rect.y,
                     end - start,
-                    &format!("— {title}"),
+                    &trailing,
                     if r.stale || ix == selected {
                         st.remove_modifier(Modifier::BOLD)
                     } else {

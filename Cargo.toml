@@ -53,6 +53,16 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 unicode-width = "0.2"
 unicode-segmentation = "1.13.1"
 schemars = { version = "1.2.1", features = ["derive"] }
+# Process ancestry for PID lookup and the sidebar CPU/memory gauge.
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+# Agent summaries and other LLM features; see src/llm/.
+rig-core = { version = "=0.44.0", optional = true, default-features = false, features = ["reqwest", "rustls"] }
+
+[features]
+default = ["llm"]
+# Talk to an OpenAI-compatible model server for summaries. Disable with
+# --no-default-features to build without an HTTP client.
+llm = ["dep:rig-core"]
 
 [patch.crates-io]
 portable-pty = { path = "vendor/portable-pty" }

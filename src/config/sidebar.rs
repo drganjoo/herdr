@@ -446,6 +446,9 @@ pub struct AgentCardsConfig {
     pub attention_first: bool,
     /// Seconds a newly finished agent card pulses before holding a steady highlight. Default: 4.
     pub flash_seconds: u16,
+    /// Show the agent's LLM summary (the `summary` pane token) as a line on
+    /// its card, unless the row layout already places `$summary`. Default: true.
+    pub show_summary: bool,
 }
 
 impl Default for AgentCardsConfig {
@@ -454,6 +457,18 @@ impl Default for AgentCardsConfig {
             enabled: true,
             attention_first: true,
             flash_seconds: 4,
+            show_summary: true,
+        }
+    }
+}
+
+impl AgentSidebarToken {
+    /// True for `$name`, styled or not.
+    pub(crate) fn is_custom(&self, name: &str) -> bool {
+        match self {
+            Self::Custom(custom) => custom == name,
+            Self::Styled { token, .. } => token.is_custom(name),
+            _ => false,
         }
     }
 }

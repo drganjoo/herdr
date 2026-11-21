@@ -331,7 +331,22 @@ pub(super) fn navigator_rows(
     let filtering = navigator.filter.is_some() || !query.is_empty();
     let federated = endpoints.len() > 1;
     let depth_offset = u8::from(federated);
-    let mut rows = Vec::new();
+    let pid_match = |endpoint_id: &ClientEndpointId, pane_id: &str| {
+        navigator.pid_lookup.as_ref().and_then(|lookup| {
+            (lookup.endpoint_id == *endpoint_id && lookup.pane_id.as_deref() == Some(pane_id))
+                .then_some(lookup.pid)
+        })
+    };
+    // Agents first, as a flat list in the sidebar's card order; the tree
+    // below keeps workspaces and plain terminals.
+    let (mut rows, listed_agents) = agent_entry_rows(
+        endpoints,
+        active_endpoint_id,
+        navigator,
+        &filter,
+        &text,
+        &pid_match,
+    );
 
     for endpoint in endpoints {
         let stale = endpoint.status != ClientEndpointStatus::Online;
@@ -377,6 +392,9 @@ pub(super) fn navigator_rows(
                         .map(Vec::as_slice)
                         .unwrap_or_default();
                     for (index, pane) in tab_panes.iter().enumerate() {
+                        if listed_agents.contains(&(&endpoint.endpoint_id, pane.pane_id.as_str())) {
+                            continue;
+                        }
                         let agent = agents.get(pane.pane_id.as_str()).copied();
                         let status = agent
                             .map_or(crate::api::schema::AgentStatus::Unknown, |agent| {
@@ -425,8 +443,10 @@ pub(super) fn navigator_rows(
                             .map(str::trim)
                             .filter(|title| !title.is_empty() && !label.contains(title))
                             .map(str::to_owned);
+                        let matched_pid = pid_match(&endpoint.endpoint_id, &pane.pane_id);
                         if filter(status, stashed)
-                            && (tab_matches
+                            && (matched_pid.is_some()
+                                || tab_matches
                                 || text(&label)
                                 || text(meta)
                                 || pane.cwd.as_deref().is_some_and(text)
@@ -459,6 +479,10 @@ pub(super) fn navigator_rows(
                                     endpoint_id: endpoint.endpoint_id.clone(),
                                     pane_id: pane.pane_id.clone(),
                                 },
+                                agent_entry: false,
+                                hint: None,
+                                location: None,
+                                matched_pid,
                             });
                         }
                     }
@@ -483,6 +507,10 @@ pub(super) fn navigator_rows(
                             endpoint_id: endpoint.endpoint_id.clone(),
                             workspace_id: workspace.workspace_id.clone(),
                         },
+                        agent_entry: false,
+                        hint: None,
+                        location: None,
+                        matched_pid: None,
                     });
                     endpoint_rows.extend(children);
                 }
@@ -505,12 +533,161 @@ pub(super) fn navigator_rows(
                     target: ClientNavigatorTarget::Machine {
                         endpoint_id: endpoint.endpoint_id.clone(),
                     },
+                    agent_entry: false,
+                    hint: None,
+                    location: None,
+                    matched_pid: None,
                 });
             }
             rows.extend(endpoint_rows);
         }
     }
     rows
+}
+
+/// Pane token the server's summarizer writes (see `app::agent_summary`).
+const SUMMARY_TOKEN: &str = "summary";
+
+/// One row per agent, in the order and with the numbers of the sidebar agent
+/// cards, headed by the same summary the card shows. Also returns every
+/// listed agent (before filtering) so the tree can leave them out.
+fn agent_entry_rows<'a>(
+    endpoints: &'a [ClientShellEndpoint],
+    active_endpoint_id: &ClientEndpointId,
+    navigator: &ClientNavigatorOverlay,
+    filter: &impl Fn(crate::api::schema::AgentStatus, bool) -> bool,
+    text: &impl Fn(&str) -> bool,
+    pid_match: &impl Fn(&ClientEndpointId, &str) -> Option<u32>,
+) -> (
+    Vec<ClientNavigatorRow>,
+    HashSet<(&'a ClientEndpointId, &'a str)>,
+) {
+    let ordering = navigator.ordering;
+    let federated = endpoints.len() > 1;
+    let mut listed = HashSet::new();
+    let mut rows = Vec::new();
+    let mut online_index = 0usize;
+    for row in aggregate_agent_rows(
+        endpoints,
+        active_endpoint_id,
+        ordering.sort,
+        ordering.attention_first,
+    ) {
+        let endpoint = row.endpoint;
+        let agent = row.agent;
+        let stale = endpoint.stale();
+        // Same numbering as the cards: online agents only, 1-9.
+        let hint = (!stale && ordering.hints)
+            .then(|| {
+                online_index += 1;
+                online_index
+            })
+            .filter(|index| *index <= 9);
+        let snapshot = endpoint.snapshot;
+        let Some(pane) = snapshot
+            .panes
+            .iter()
+            .find(|pane| pane.pane_id == agent.pane_id)
+        else {
+            continue;
+        };
+        listed.insert((endpoint.endpoint_id, agent.pane_id.as_str()));
+        let workspace = snapshot
+            .workspaces
+            .iter()
+            .find(|workspace| workspace.workspace_id == agent.workspace_id);
+        let tab_count = snapshot
+            .tabs
+            .iter()
+            .filter(|tab| tab.workspace_id == agent.workspace_id)
+            .count();
+        let tab = snapshot
+            .tabs
+            .iter()
+            .find(|tab| tab.tab_id == agent.tab_id)
+            .filter(|tab| tab_count > 1 || tab.custom_label);
+        let summary = agent
+            .tokens
+            .iter()
+            .find(|(key, _)| key == SUMMARY_TOKEN)
+            .map(|(_, value)| value.trim())
+            .filter(|value| !value.is_empty());
+        let title = agent
+            .title
+            .as_deref()
+            .or(agent.terminal_title_stripped.as_deref())
+            .map(str::trim)
+            .filter(|title| !title.is_empty());
+        let agent_kind = agent.agent.as_deref().or(agent.display_agent.as_deref());
+        let label = summary
+            .or(title)
+            .or(pane.label.as_deref())
+            .or(agent.name.as_deref())
+            .or(agent_kind)
+            .unwrap_or("agent")
+            .to_owned();
+        let location = [
+            federated.then_some(endpoint.label),
+            workspace.map(|workspace| workspace.label.as_str()),
+            tab.map(|tab| tab.label.as_str()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
+        let meta = pane
+            .foreground_cwd
+            .as_deref()
+            .or(pane.cwd.as_deref())
+            .unwrap_or_default();
+        let stashed = endpoint.agent_presentation.is_stashed(&agent.pane_id);
+        let matched_pid = pid_match(endpoint.endpoint_id, &agent.pane_id);
+        let matches = matched_pid.is_some()
+            || text(&label)
+            || text(&location)
+            || workspace
+                .and_then(|workspace| workspace.branch.as_deref())
+                .is_some_and(text)
+            || text(meta)
+            || title.is_some_and(text)
+            || agent_kind.is_some_and(text)
+            || agent.display_agent.as_deref().is_some_and(text)
+            || agent.name.as_deref().is_some_and(text)
+            || pane.label.as_deref().is_some_and(text)
+            || text(&agent.pane_id);
+        if !filter(agent.agent_status, stashed) || !matches {
+            continue;
+        }
+        rows.push(ClientNavigatorRow {
+            depth: 0,
+            meta: meta.to_owned(),
+            detail: format!(
+                "{} / {}",
+                workspace.map_or("", |workspace| workspace.label.as_str()),
+                agent.pane_id
+            ),
+            agent: agent_kind.map(str::to_owned),
+            status: Some(agent.agent_status),
+            // The headline is the summary; keep the agent's own title for the
+            // details line when it differs.
+            title: title.filter(|title| *title != label).map(str::to_owned),
+            completed_at: endpoint.agent_presentation.completed_at(&agent.pane_id),
+            stashed,
+            stale,
+            current: endpoint.endpoint_id == active_endpoint_id
+                && snapshot.focused_pane_id.as_deref() == Some(agent.pane_id.as_str()),
+            target: ClientNavigatorTarget::Pane {
+                endpoint_id: endpoint.endpoint_id.clone(),
+                pane_id: agent.pane_id.clone(),
+            },
+            label,
+            agent_entry: true,
+            hint,
+            location: (!location.is_empty()).then_some(location),
+            matched_pid,
+        });
+    }
+    (rows, listed)
 }
 
 pub(super) fn navigator_selected_index(

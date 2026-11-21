@@ -3,11 +3,11 @@ use bytes::Bytes;
 use crate::api::schema::{
     EventData, EventEnvelope, EventKind, PaneClearAgentAuthorityParams, PaneCopyMotion,
     PaneCopyMotionParams, PaneCopySearchDirection, PaneCopySearchParams, PaneCurrentParams,
-    PaneDirection, PaneEdgesParams, PaneEdgesResult, PaneFocusDirectionParams,
-    PaneFocusDirectionReason, PaneFocusDirectionResult, PaneInfo, PaneInputSetParams,
-    PaneLayoutPane, PaneLayoutParams, PaneLayoutRect, PaneLayoutSnapshot, PaneLayoutSplit,
-    PaneListParams, PaneMoveDestination, PaneMoveParams, PaneMoveReason, PaneMoveResult,
-    PaneNeighborParams, PaneNeighborResult, PaneProcessInfo, PaneProcessInfoParams,
+    PaneDirection, PaneEdgesParams, PaneEdgesResult, PaneFindProcessParams,
+    PaneFocusDirectionParams, PaneFocusDirectionReason, PaneFocusDirectionResult, PaneInfo,
+    PaneInputSetParams, PaneLayoutPane, PaneLayoutParams, PaneLayoutRect, PaneLayoutSnapshot,
+    PaneLayoutSplit, PaneListParams, PaneMoveDestination, PaneMoveParams, PaneMoveReason,
+    PaneMoveResult, PaneNeighborParams, PaneNeighborResult, PaneProcessInfo, PaneProcessInfoParams,
     PaneProcessInfoProcess, PaneReadParams, PaneReadResult, PaneReleaseAgentParams,
     PaneRenameParams, PaneReportAgentParams, PaneReportAgentSessionParams,
     PaneReportMetadataParams, PaneResizeParams, PaneResizeReason, PaneResizeResult,
@@ -521,6 +521,40 @@ impl App {
         };
 
         encode_success(id, ResponseResult::PaneLayout { layout })
+    }
+
+    pub(super) fn handle_pane_find_process(
+        &mut self,
+        id: String,
+        params: PaneFindProcessParams,
+    ) -> String {
+        let ancestry = crate::host_stats::process_ancestry(params.pid);
+        let pane_id = self.pane_for_process_ancestry(&ancestry);
+        encode_success(id, ResponseResult::PaneProcessFound { pane_id })
+    }
+
+    /// The pane whose shell is the nearest ancestor in `ancestry` (`pid`
+    /// first, then its parents).
+    fn pane_for_process_ancestry(&self, ancestry: &[u32]) -> Option<String> {
+        let shells =
+            self.state
+                .workspaces
+                .iter()
+                .enumerate()
+                .flat_map(|(ws_idx, workspace)| {
+                    workspace.tabs.iter().flat_map(move |tab| {
+                        tab.panes.keys().map(move |pane_id| (ws_idx, *pane_id))
+                    })
+                })
+                .filter_map(|(ws_idx, pane_id)| {
+                    let (runtime, _) = self.lookup_runtime(ws_idx, pane_id)?;
+                    Some((runtime.child_pid()?, ws_idx, pane_id))
+                })
+                .collect::<Vec<_>>();
+        ancestry.iter().find_map(|pid| {
+            let (_, ws_idx, pane_id) = shells.iter().find(|(shell, _, _)| shell == pid)?;
+            self.public_pane_id(*ws_idx, *pane_id)
+        })
     }
 
     pub(super) fn handle_pane_process_info(

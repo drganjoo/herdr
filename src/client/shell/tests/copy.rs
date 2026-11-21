@@ -1151,11 +1151,12 @@ fn navigator_searches_ancestor_context_and_keeps_split_agents_individually_actio
     state.set_snapshot(Box::new(projected));
     state.set_pane_surface(surface());
     state.open_navigator_overlay();
+    // Agents are listed in the sidebar's attention-first card order.
     for (query, filter, expected) in [
-        ("", None, vec!["pane_1", "pane_2"]),
-        ("review", None, vec!["pane_1", "pane_2"]),
-        ("client-shell", None, vec!["pane_1", "pane_2"]),
-        ("main", None, vec!["pane_1", "pane_2"]),
+        ("", None, vec!["pane_2", "pane_1"]),
+        ("review", None, vec!["pane_2", "pane_1"]),
+        ("client-shell", None, vec!["pane_2", "pane_1"]),
+        ("main", None, vec!["pane_2", "pane_1"]),
         ("claude", None, vec!["pane_2"]),
         ("checking navigation", None, vec!["pane_2"]),
         ("/repo/subproject", None, vec!["pane_2"]),
@@ -1183,13 +1184,11 @@ fn navigator_searches_ancestor_context_and_keeps_split_agents_individually_actio
             })
             .collect::<Vec<_>>();
         assert_eq!(pane_ids, expected, "query={query:?} filter={filter:?}");
-        assert_eq!(
-            rows.len(),
-            if expected.is_empty() {
-                0
-            } else {
-                expected.len() + 1
-            }
+        assert!(
+            rows.iter()
+                .filter(|row| matches!(row.target, ClientNavigatorTarget::Pane { .. }))
+                .all(|row| row.agent_entry),
+            "agents appear once, in the agent list"
         );
         if !expected.is_empty() {
             let selected =
@@ -1214,9 +1213,10 @@ fn navigator_searches_ancestor_context_and_keeps_split_agents_individually_actio
         .filter(|(_, target)| matches!(target, ClientNavigatorTarget::Pane { .. }))
         .collect::<Vec<_>>();
     assert_eq!(pane_rows.len(), 2);
+    // Entries follow the card order and lead with what the agent is doing.
     for ((rect, _), (name, kind, status)) in pane_rows.iter().zip([
-        ("writer", "pi", "working"),
-        ("reviewer", "claude", "blocked"),
+        ("checking navigation", "claude", "blocked"),
+        ("implementing navigation", "pi", "working"),
     ]) {
         cell_symbol_position(&frame, *rect, name);
         cell_symbol_position(&frame, *rect, kind);
@@ -1231,7 +1231,7 @@ fn navigator_searches_ancestor_context_and_keeps_split_agents_individually_actio
     })]);
     assert!(
         matches!(outcome.actions.as_slice(), [ClientShellAction::Endpoint { request, .. }]
-        if matches!(&request.method, crate::api::schema::Method::PaneFocus(target) if target.pane_id == "pane_2"))
+        if matches!(&request.method, crate::api::schema::Method::PaneFocus(target) if target.pane_id == "pane_1"))
     );
 }
 

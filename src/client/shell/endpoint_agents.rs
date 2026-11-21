@@ -197,3 +197,53 @@ fn agent_rows(
     })
     .collect()
 }
+
+impl ClientShellState {
+    /// Light up the sidebar card of the agent selected in the navigator, in
+    /// the navigator's selection colour, so the two can be matched at a
+    /// glance.
+    pub(super) fn highlight_navigator_card(
+        &self,
+        buffer: &mut Buffer,
+        navigator: &ClientNavigatorOverlay,
+    ) {
+        let rows = super::aggregate_navigation::navigator_rows(
+            &self.endpoints,
+            &self.active_endpoint_id,
+            navigator,
+        );
+        let Some(ClientNavigatorTarget::Pane {
+            endpoint_id,
+            pane_id,
+        }) = super::aggregate_navigation::selected_navigator_target(&rows, navigator)
+        else {
+            return;
+        };
+        let card = self
+            .hits
+            .endpoint_agents
+            .iter()
+            .find(|(_, endpoint, pane)| *endpoint == endpoint_id && *pane == pane_id)
+            .map(|(rect, _, _)| *rect)
+            .or_else(|| {
+                (endpoint_id == self.active_endpoint_id)
+                    .then(|| {
+                        self.hits
+                            .agents
+                            .iter()
+                            .find(|(_, pane)| *pane == pane_id)
+                            .map(|(rect, _)| *rect)
+                    })
+                    .flatten()
+            });
+        let Some(card) = card.map(|rect| rect.intersection(buffer.area)) else {
+            return;
+        };
+        let palette = &self.config.palette;
+        let text = match palette.panel_bg {
+            ratatui::style::Color::Reset => palette.surface_dim,
+            color => color,
+        };
+        buffer.set_style(card, Style::default().bg(palette.accent).fg(text));
+    }
+}

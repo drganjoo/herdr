@@ -208,6 +208,9 @@ impl EndpointAgentPresentation {
 
     fn projected_status(&self, agent: &ClientShellAgent) -> AgentStatus {
         match agent.agent_status {
+            // The summarizer saw the turn end on a question: it waits on the
+            // user exactly like a blocked prompt, seen or not.
+            AgentStatus::Idle | AgentStatus::Done if asks_question(agent) => AgentStatus::Blocked,
             AgentStatus::Idle | AgentStatus::Done => {
                 if self.seen(agent) {
                     AgentStatus::Idle
@@ -218,6 +221,17 @@ impl EndpointAgentPresentation {
             status => status,
         }
     }
+}
+
+/// Pane token the server's summarizer sets while a finished turn ended on a
+/// question to the user (see `app::agent_summary`).
+const AWAITING_INPUT_TOKEN: &str = "awaiting_input";
+
+fn asks_question(agent: &ClientShellAgent) -> bool {
+    agent
+        .tokens
+        .iter()
+        .any(|(key, value)| key == AWAITING_INPUT_TOKEN && !value.trim().is_empty())
 }
 
 fn project_aggregate_status(snapshot: &mut ClientShellSnapshot) {
@@ -328,6 +342,22 @@ mod tests {
             popup: None,
             graphics: Default::default(),
         }
+    }
+
+    #[test]
+    fn a_turn_ending_on_a_question_stays_blocked_after_it_is_seen() {
+        let mut presentation = EndpointAgentPresentation::default();
+        presentation.project_snapshot(&mut snapshot(AgentStatus::Working, 1, 1));
+        let mut asked = snapshot(AgentStatus::Done, 2, 2);
+        asked.agents[0].tokens = vec![(AWAITING_INPUT_TOKEN.into(), "1".into())];
+        presentation.project_snapshot(&mut asked);
+        assert_eq!(asked.agents[0].agent_status, AgentStatus::Blocked);
+        presentation.acknowledge_surface(&mut asked, &surface(2), Some(true));
+        assert_eq!(asked.agents[0].agent_status, AgentStatus::Blocked);
+
+        let mut answered = snapshot(AgentStatus::Idle, 2, 3);
+        presentation.project_snapshot(&mut answered);
+        assert_ne!(answered.agents[0].agent_status, AgentStatus::Blocked);
     }
 
     #[test]

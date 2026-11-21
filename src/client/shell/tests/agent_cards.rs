@@ -280,7 +280,8 @@ fn navigator_opens_on_the_waiting_agent_and_shows_what_it_is_doing() {
     let frame = state.compose(140, 30).expect("frame");
     let text = frame_rows(&frame).join("\n");
     assert!(text.contains("1 need you"), "{text}");
-    assert!(text.contains("— fixing the sim harness"), "{text}");
+    // Without a summary, the agent's own title heads its entry.
+    assert!(text.contains("fixing the sim harness"), "{text}");
 }
 
 #[test]
@@ -319,4 +320,156 @@ fn navigator_attention_filter_lists_only_unstashed_waiting_agents() {
     })
     .collect::<Vec<_>>();
     assert_eq!(panes, ["pane_1", "pane_2"]);
+}
+
+#[test]
+fn cards_show_the_llm_summary_under_the_title_and_grow() {
+    let mut projected = card_snapshot([AgentStatus::Idle; 4]);
+    projected.agents[0].tokens = vec![("summary".into(), "Port the parser - done".into())];
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.set_snapshot(Box::new(projected));
+    state.set_pane_surface(surface());
+    let text = sidebar_text(&mut state);
+    let lines = text.lines().collect::<Vec<_>>();
+    let summary = lines
+        .iter()
+        .position(|line| line.contains("Port the parser - done"))
+        .expect("summary line");
+    assert!(lines[summary - 1].contains('╭'), "{text}");
+
+    let mut config = Config::default();
+    config.ui.sidebar.agents.cards.show_summary = false;
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&config));
+    let mut projected = card_snapshot([AgentStatus::Idle; 4]);
+    projected.agents[0].tokens = vec![("summary".into(), "Port the parser - done".into())];
+    state.set_snapshot(Box::new(projected));
+    state.set_pane_surface(surface());
+    assert!(!sidebar_text(&mut state).contains("Port the parser"));
+}
+
+#[test]
+fn navigator_finds_an_agent_by_process_id() {
+    let mut state = navigator_state([AgentStatus::Idle; 4]);
+    state.open_navigator_overlay();
+    let Some(ClientShellOverlay::Navigator(navigator)) = state.overlay.as_mut() else {
+        panic!("navigator");
+    };
+    navigator.search_focused = true;
+    let outcome = state.handle_input_bytes(b"4242");
+    let [ClientShellAction::Endpoint { request, .. }] = &outcome.actions[..] else {
+        panic!(
+            "a process search goes to the server: {:?}",
+            outcome.actions.len()
+        );
+    };
+    assert!(matches!(
+        &request.method,
+        crate::api::schema::Method::PaneFindProcess(params) if params.pid == 4242
+    ));
+    // Editing to the same ID again does not resend.
+    assert!(state.handle_input_bytes(b"").actions.is_empty());
+
+    let request_id = request.id.clone();
+    let boot_id = state.snapshot.as_deref().expect("snapshot").boot_id.clone();
+    state.handle_endpoint_result(
+        &boot_id,
+        &request_id,
+        Ok(crate::api::schema::ResponseResult::PaneProcessFound {
+            pane_id: Some("pane_3".into()),
+        }),
+    );
+    assert_eq!(navigator_selection(&state).as_deref(), Some("pane_3"));
+    let Some(ClientShellOverlay::Navigator(navigator)) = state.overlay.as_ref() else {
+        panic!("navigator");
+    };
+    let rows = super::super::render::client_navigator_rows(
+        &state.endpoints,
+        &state.active_endpoint_id,
+        navigator,
+    );
+    let panes = rows
+        .iter()
+        .filter(|row| matches!(row.target, ClientNavigatorTarget::Pane { .. }))
+        .collect::<Vec<_>>();
+    assert_eq!(panes.len(), 1, "only the owning pane matches the ID");
+    assert_eq!(panes[0].matched_pid, Some(4242));
+    let frame = state.compose(140, 30).expect("frame");
+    assert!(frame_rows(&frame).join("\n").contains("pid 4242"));
+}
+
+#[test]
+fn navigator_numbers_agents_like_cards_and_lights_up_the_selected_card() {
+    let mut state = navigator_state([
+        AgentStatus::Idle,
+        AgentStatus::Blocked,
+        AgentStatus::Idle,
+        AgentStatus::Idle,
+    ]);
+    state.open_navigator_overlay();
+    let frame = state.compose(140, 30).expect("frame");
+    // The navigator sits beside the sidebar instead of covering it.
+    assert!(state.hits.navigator_popup.x >= state.hits.sidebar_divider.right());
+    let (card, ..) = state
+        .hits
+        .endpoint_agents
+        .iter()
+        .map(|(rect, endpoint, pane)| (*rect, endpoint.clone(), pane.clone()))
+        .chain(
+            state
+                .hits
+                .agents
+                .iter()
+                .map(|(rect, pane)| (*rect, ClientEndpointId::Local, pane.clone())),
+        )
+        .find(|(_, _, pane)| pane == "pane_2")
+        .expect("selected agent card");
+    let bg =
+        |x: u16, y: u16| frame.cells[usize::from(y) * usize::from(frame.width) + usize::from(x)].bg;
+    let (row, _) = state
+        .hits
+        .navigator_rows
+        .iter()
+        .find(|(_, target)| {
+            matches!(target, ClientNavigatorTarget::Pane { pane_id, .. } if pane_id == "pane_2")
+        })
+        .expect("selected row");
+    // The card takes the selected row's colour.
+    assert_eq!(
+        bg(card.x + 2, card.y + 1),
+        bg(row.x + 4, row.y),
+        "selected card lights up"
+    );
+    let (other, ..) = state
+        .hits
+        .endpoint_agents
+        .iter()
+        .map(|(rect, _, pane)| (*rect, pane.clone()))
+        .chain(
+            state
+                .hits
+                .agents
+                .iter()
+                .map(|(rect, pane)| (*rect, pane.clone())),
+        )
+        .find(|(_, pane)| pane == "pane_3")
+        .expect("another card");
+    assert_ne!(bg(other.x + 2, other.y + 1), bg(row.x + 4, row.y));
+
+    // The blocked agent is first in both the cards and the list.
+    let Some(ClientShellOverlay::Navigator(navigator)) = state.overlay.as_ref() else {
+        panic!("navigator");
+    };
+    let rows = super::super::render::client_navigator_rows(
+        &state.endpoints,
+        &state.active_endpoint_id,
+        navigator,
+    );
+    let first = rows
+        .iter()
+        .find(|row| row.agent_entry)
+        .expect("agent entry");
+    assert!(matches!(
+        &first.target,
+        ClientNavigatorTarget::Pane { pane_id, .. } if pane_id == "pane_2"
+    ));
 }

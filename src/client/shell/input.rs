@@ -386,6 +386,7 @@ impl ClientShellState {
             }
             self.reconcile_input_source();
         }
+        self.request_navigator_pid_lookup(&mut outcome);
         outcome.repaint |= self.resume_mobile_switcher_if_ready();
         outcome
     }

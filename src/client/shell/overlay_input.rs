@@ -198,11 +198,12 @@ impl ClientShellState {
 
     pub(super) fn open_navigator_overlay(&mut self) {
         let mut navigator = ClientNavigatorOverlay {
-            query: TextEditor::default(),
-            search_focused: false,
-            selected: None,
-            scroll: 0,
-            filter: None,
+            ordering: ClientNavigatorOrdering {
+                sort: self.config.agent_panel_sort,
+                attention_first: self.config.agents.cards.attention_first,
+                hints: !self.config.keybinds.keybinds.focus_agent.is_empty(),
+            },
+            ..ClientNavigatorOverlay::default()
         };
         // Start on the agent that has waited longest for the user; fall back
         // to the focused pane when nothing needs attention.
@@ -227,6 +228,84 @@ impl ClientShellState {
                     .map(|row| row.target.clone())
             });
         self.overlay = Some(ClientShellOverlay::Navigator(navigator));
+    }
+
+    /// Ask the active machine which pane owns the process ID typed into the
+    /// navigator search, once per new ID. Servers without the method are
+    /// skipped quietly: the search still matches text.
+    pub(super) fn request_navigator_pid_lookup(&mut self, outcome: &mut ClientShellInput) {
+        let Some(ClientShellOverlay::Navigator(navigator)) = self.overlay.as_mut() else {
+            return;
+        };
+        let pid = navigator
+            .query
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|pid| *pid > 0);
+        let Some(pid) = pid else {
+            navigator.pid_lookup = None;
+            return;
+        };
+        if navigator.pid_lookup.as_ref().is_some_and(|lookup| {
+            lookup.pid == pid && lookup.endpoint_id == self.active_endpoint_id
+        }) {
+            return;
+        }
+        navigator.pid_lookup = Some(ClientNavigatorPidLookup {
+            pid,
+            endpoint_id: self.active_endpoint_id.clone(),
+            pane_id: None,
+            pending: true,
+        });
+        let method = crate::api::schema::Method::PaneFindProcess(
+            crate::api::schema::PaneFindProcessParams { pid },
+        );
+        if !self.endpoint_is_online(&self.active_endpoint_id)
+            || !self.supports_endpoint_method(&method)
+        {
+            if let Some(ClientShellOverlay::Navigator(navigator)) = self.overlay.as_mut() {
+                if let Some(lookup) = navigator.pid_lookup.as_mut() {
+                    lookup.pending = false;
+                }
+            }
+            return;
+        }
+        self.push_endpoint_method_with_kind(
+            method,
+            PendingEndpointKind::PaneFindProcess { pid },
+            outcome,
+        );
+    }
+
+    /// Apply a `pane.find_process` answer and select the pane it found.
+    pub(super) fn complete_navigator_pid_lookup(
+        &mut self,
+        pid: u32,
+        result: Result<crate::api::schema::ResponseResult, ClientShellEndpointError>,
+    ) -> bool {
+        let Some(ClientShellOverlay::Navigator(navigator)) = self.overlay.as_mut() else {
+            return false;
+        };
+        let Some(lookup) = navigator
+            .pid_lookup
+            .as_mut()
+            .filter(|lookup| lookup.pid == pid && lookup.pending)
+        else {
+            return false;
+        };
+        lookup.pending = false;
+        if let Ok(crate::api::schema::ResponseResult::PaneProcessFound {
+            pane_id: Some(pane_id),
+        }) = result
+        {
+            lookup.pane_id = Some(pane_id.clone());
+            navigator.selected = Some(ClientNavigatorTarget::Pane {
+                endpoint_id: lookup.endpoint_id.clone(),
+                pane_id,
+            });
+        }
+        true
     }
 
     pub(super) fn move_navigator_selection(&mut self, delta: isize) {

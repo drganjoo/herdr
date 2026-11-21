@@ -196,6 +196,13 @@ pub enum AppEvent {
         expected: crate::workspace::WorktreeSpaceMembership,
         valid: bool,
     },
+    /// A background agent summary finished.
+    AgentSummaryFinished {
+        terminal_id: crate::terminal::TerminalId,
+        session_id: String,
+        agent: String,
+        outcome: crate::agent_summary::SummaryOutcome,
+    },
     /// A configured tab bar status command finished.
     TabBarCommandFinished {
         generation: u64,

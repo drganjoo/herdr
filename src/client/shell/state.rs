@@ -367,15 +367,45 @@ pub(super) struct ClientNavigatorRow {
     pub(super) stale: bool,
     pub(super) current: bool,
     pub(super) target: ClientNavigatorTarget,
+    /// An entry of the flat agent list, mirroring the sidebar agent cards.
+    pub(super) agent_entry: bool,
+    /// The card's `focus_agent` number, shown the same way as on the card.
+    pub(super) hint: Option<usize>,
+    /// Where an agent entry lives, e.g. `rapidvu · fatigue`.
+    pub(super) location: Option<String>,
+    /// Set when the row matched a process ID search.
+    pub(super) matched_pid: Option<u32>,
 }
 
-#[derive(Debug)]
+/// Agent-panel ordering, captured when the navigator opens so its agent list
+/// matches the sidebar cards.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct ClientNavigatorOrdering {
+    pub(super) sort: crate::config::AgentPanelSortConfig,
+    pub(super) attention_first: bool,
+    /// Whether cards show `focus_agent` numbers.
+    pub(super) hints: bool,
+}
+
+/// A process ID search sent to the active machine.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ClientNavigatorPidLookup {
+    pub(super) pid: u32,
+    pub(super) endpoint_id: ClientEndpointId,
+    /// `None` while pending or when no pane owns the process.
+    pub(super) pane_id: Option<String>,
+    pub(super) pending: bool,
+}
+
+#[derive(Debug, Default)]
 pub(super) struct ClientNavigatorOverlay {
     pub(super) query: TextEditor,
     pub(super) search_focused: bool,
     pub(super) selected: Option<ClientNavigatorTarget>,
     pub(super) scroll: usize,
     pub(super) filter: Option<ClientNavigatorFilter>,
+    pub(super) ordering: ClientNavigatorOrdering,
+    pub(super) pid_lookup: Option<ClientNavigatorPidLookup>,
 }
 
 #[derive(Debug)]
@@ -664,6 +694,9 @@ pub(super) enum PendingEndpointKind {
     PaneLinkResolve {
         target: super::link_hover::LinkHoverTarget,
     },
+    PaneFindProcess {
+        pid: u32,
+    },
     PaneLinkActivate {
         pane_id: String,
         inner_rect: Rect,
@@ -884,6 +917,11 @@ pub(crate) struct ClientShellState {
     pub(super) sidebar_width_manual: bool,
     pub(super) sidebar_section_split: f32,
     pub(super) sidebar_section_split_manual: bool,
+    /// Samples this computer's CPU and memory for the machines section;
+    /// started by the first `tick_host_stats`, so tests never spawn it.
+    pub(super) host_stats_sampler: Option<crate::host_stats::HostStatsSampler>,
+    /// The sample the sidebar shows and its sequence number.
+    pub(super) host_stats: Option<(u64, crate::host_stats::HostStats)>,
     pub(super) agent_panel_sort_manual: bool,
     pub(super) last_sidebar_divider_click: Option<std::time::Instant>,
     pub(super) chrome_drag: Option<ClientChromeDrag>,
@@ -1074,6 +1112,8 @@ impl ClientShellState {
             sidebar_width_manual: preferences.sidebar_width.is_some(),
             sidebar_section_split,
             sidebar_section_split_manual: preferences.sidebar_section_split.is_some(),
+            host_stats_sampler: None,
+            host_stats: None,
             agent_panel_sort_manual: preferences.agent_panel_sort.is_some(),
             last_sidebar_divider_click: None,
             chrome_drag: None,
@@ -1890,6 +1930,27 @@ impl ClientShellState {
                     && presentation
                         .completion_flash_active(now_ms.saturating_sub(elapsed_ms), flash_ms))
         })
+    }
+
+    /// Pick up a new CPU/memory sample; true when the sidebar should repaint.
+    pub(crate) fn tick_host_stats(&mut self) -> bool {
+        const SAMPLE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
+        let sampler = self
+            .host_stats_sampler
+            .get_or_insert_with(|| crate::host_stats::HostStatsSampler::start(SAMPLE_INTERVAL));
+        let (sequence, stats) = sampler.latest();
+        let Some(stats) = stats else {
+            return false;
+        };
+        if self
+            .host_stats
+            .as_ref()
+            .is_some_and(|(shown, _)| *shown == sequence)
+        {
+            return false;
+        }
+        self.host_stats = Some((sequence, stats));
+        true
     }
 
     pub(crate) fn tick_copy_feedback(&mut self, now: std::time::Instant) -> bool {

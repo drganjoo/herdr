@@ -47,6 +47,13 @@ crate::cli::projection::cli_params! {
     }
 }
 
+/// Find the pane whose processes include `pid` (the pane's shell or anything
+/// it started).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PaneFindProcessParams {
+    pub pid: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PaneLinkActivateParams {
     pub pane_id: String,

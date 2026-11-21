@@ -249,21 +249,6 @@ pub(super) fn render_expanded(
     } else {
         Rect::new(area.right().saturating_sub(1), area.y, 1, area.height)
     };
-    let (workspace_area, detail_area) =
-        crate::ui::expanded_sidebar_sections(area, state.sidebar_section_split);
-    hits.sidebar_section_divider =
-        crate::ui::sidebar_section_divider_rect(area, state.sidebar_section_split);
-    put_text(
-        buffer,
-        workspace_area.x,
-        workspace_area.y,
-        workspace_area.width,
-        " machines",
-        Style::default()
-            .fg(palette.overlay0)
-            .add_modifier(Modifier::BOLD),
-    );
-
     let empty_collapsed_groups = HashSet::new();
 
     enum Row {
@@ -292,15 +277,6 @@ pub(super) fn render_expanded(
             );
         }
     }
-    let body = Rect::new(
-        workspace_area.x,
-        workspace_area.y.saturating_add(WORKSPACE_HEADER_ROWS),
-        workspace_area.width,
-        workspace_area
-            .height
-            .saturating_sub(WORKSPACE_HEADER_ROWS + 1),
-    );
-    hits.workspace_body = body;
     let row_heights = rows
         .iter()
         .map(|row| match row {
@@ -348,6 +324,63 @@ pub(super) fn render_expanded(
             _ => 0,
         })
         .collect::<Vec<_>>();
+
+    // The machine tree never takes more room than its rows need; the split
+    // is only its upper bound, so a lone local machine leaves the agents panel
+    // most of the sidebar.
+    let gauge_rows = if state.host_stats.is_some() {
+        HOST_STATS_ROWS
+    } else {
+        0
+    };
+    let content_rows = row_heights
+        .iter()
+        .chain(&gaps)
+        .map(|h| usize::from(*h))
+        .sum::<usize>()
+        + usize::from(gauge_rows);
+    let split = fitted_section_split(area, state.sidebar_section_split, content_rows);
+    let (workspace_area, detail_area) = crate::ui::expanded_sidebar_sections(area, split);
+    hits.sidebar_section_divider = crate::ui::sidebar_section_divider_rect(area, split);
+    put_text(
+        buffer,
+        workspace_area.x,
+        workspace_area.y,
+        workspace_area.width,
+        " machines",
+        Style::default()
+            .fg(palette.overlay0)
+            .add_modifier(Modifier::BOLD),
+    );
+    // This computer's CPU and memory, under the header.
+    let gauge_rows = match state.host_stats {
+        Some(stats) if workspace_area.height > WORKSPACE_HEADER_ROWS + gauge_rows + 2 => {
+            render_host_stats(
+                buffer,
+                Rect::new(
+                    workspace_area.x,
+                    workspace_area.y.saturating_add(1),
+                    workspace_area.width,
+                    gauge_rows,
+                ),
+                stats,
+                palette,
+            );
+            gauge_rows
+        }
+        _ => 0,
+    };
+    let body = Rect::new(
+        workspace_area.x,
+        workspace_area
+            .y
+            .saturating_add(WORKSPACE_HEADER_ROWS + gauge_rows),
+        workspace_area.width,
+        workspace_area
+            .height
+            .saturating_sub(WORKSPACE_HEADER_ROWS + gauge_rows + 1),
+    );
+    hits.workspace_body = body;
     let reveal_navigation = !body.is_empty() && std::mem::take(state.reveal_navigation_workspace);
     let reveal_focus = !body.is_empty() && std::mem::take(state.reveal_focused_workspace);
     if reveal_navigation || reveal_focus {
@@ -646,4 +679,185 @@ fn render_endpoint_row(
         signal_width,
         1,
     )
+}
+
+/// Section split that shrinks the machine tree to fit `content_rows`, using
+/// `split` as the most it may take.
+pub(super) fn fitted_section_split(area: Rect, split: f32, content_rows: usize) -> f32 {
+    let height = area.height;
+    if height < 6 {
+        return split;
+    }
+    // Header rows above the list, one free row to drop a dragged workspace
+    // after the last one, and the footer row.
+    let needed = content_rows + usize::from(WORKSPACE_HEADER_ROWS) + 2;
+    let fitted = needed as f32 / f32::from(height);
+    split.min(fitted)
+}
+
+/// Lines the CPU/memory gauge takes in the machines section.
+const HOST_STATS_ROWS: u16 = 3;
+
+/// `cpu 23% ███░░  mem 18.2/31.9G ███░░` and the top three processes by CPU
+/// and by memory.
+pub(super) fn render_host_stats(
+    buffer: &mut Buffer,
+    area: Rect,
+    stats: &crate::host_stats::HostStats,
+    palette: &crate::app::state::Palette,
+) {
+    if area.width < 12 || area.height == 0 {
+        return;
+    }
+    let label = Style::default().fg(palette.overlay0);
+    let value = Style::default().fg(palette.subtext0);
+    let memory_percent = if stats.memory_total == 0 {
+        0.0
+    } else {
+        stats.memory_used as f32 * 100.0 / stats.memory_total as f32
+    };
+    let cpu_text = format!("{:>3.0}%", stats.cpu_percent.clamp(0.0, 100.0));
+    let memory_text = format!(
+        "{}/{}",
+        format_bytes(stats.memory_used),
+        format_bytes(stats.memory_total)
+    );
+    // " cpu " + value + " " + bar + "  mem " + value + " " + bar
+    let fixed = 5 + display_width(&cpu_text) + 1 + 6 + display_width(&memory_text) + 1;
+    let bar_width = (area.width.saturating_sub(fixed) / 2).clamp(2, 12);
+    let mut x = area.x;
+    let put = |buffer: &mut Buffer, x: &mut u16, text: &str, style: Style| {
+        let width = area.right().saturating_sub(*x);
+        put_text(buffer, *x, area.y, width, text, style);
+        *x = x.saturating_add(display_width(text));
+    };
+    put(buffer, &mut x, " cpu ", label);
+    put(buffer, &mut x, &cpu_text, value);
+    put(buffer, &mut x, " ", label);
+    render_gauge_bar(buffer, &mut x, area, bar_width, stats.cpu_percent, palette);
+    put(buffer, &mut x, "  mem ", label);
+    put(buffer, &mut x, &memory_text, value);
+    put(buffer, &mut x, " ", label);
+    render_gauge_bar(buffer, &mut x, area, bar_width, memory_percent, palette);
+
+    let lists = [
+        (
+            " cpu: ",
+            stats
+                .top_cpu
+                .iter()
+                .map(|process| format!("{} {:.0}%", process.name, process.cpu_percent))
+                .collect::<Vec<_>>(),
+        ),
+        (
+            " mem: ",
+            stats
+                .top_memory
+                .iter()
+                .map(|process| format!("{} {}", process.name, format_bytes(process.memory_bytes)))
+                .collect::<Vec<_>>(),
+        ),
+    ];
+    for (row, (prefix, entries)) in (1..area.height).zip(lists) {
+        let y = area.y + row;
+        put_text(buffer, area.x, y, area.width, prefix, label);
+        let start = area.x.saturating_add(display_width(prefix));
+        put_text(
+            buffer,
+            start,
+            y,
+            area.right().saturating_sub(start),
+            &entries.join(" · "),
+            value,
+        );
+    }
+}
+
+fn render_gauge_bar(
+    buffer: &mut Buffer,
+    x: &mut u16,
+    area: Rect,
+    width: u16,
+    percent: f32,
+    palette: &crate::app::state::Palette,
+) {
+    let percent = percent.clamp(0.0, 100.0);
+    let filled = ((percent / 100.0) * f32::from(width)).round() as u16;
+    let color = if percent >= 85.0 {
+        palette.red
+    } else if percent >= 60.0 {
+        palette.yellow
+    } else {
+        palette.green
+    };
+    for index in 0..width {
+        if *x >= area.right() {
+            return;
+        }
+        let (glyph, style) = if index < filled {
+            ("█", Style::default().fg(color))
+        } else {
+            ("░", Style::default().fg(palette.surface1))
+        };
+        put_text(buffer, *x, area.y, 1, glyph, style);
+        *x += 1;
+    }
+}
+
+/// `812M`, `2.1G`.
+fn format_bytes(bytes: u64) -> String {
+    const MIB: f64 = 1024.0 * 1024.0;
+    const GIB: f64 = MIB * 1024.0;
+    let bytes = bytes as f64;
+    if bytes >= GIB {
+        format!("{:.1}G", bytes / GIB)
+    } else {
+        format!("{:.0}M", bytes / MIB)
+    }
+}
+
+#[cfg(test)]
+mod host_stats_tests {
+    use super::*;
+    use crate::host_stats::{HostStats, ProcessUsage};
+
+    #[test]
+    fn gauge_shows_usage_and_the_top_processes() {
+        let stats = HostStats {
+            cpu_percent: 23.4,
+            memory_used: 18 * 1024 * 1024 * 1024,
+            memory_total: 32 * 1024 * 1024 * 1024,
+            top_cpu: vec![
+                ProcessUsage {
+                    name: "claude".into(),
+                    cpu_percent: 12.0,
+                    memory_bytes: 0,
+                },
+                ProcessUsage {
+                    name: "node".into(),
+                    cpu_percent: 5.0,
+                    memory_bytes: 0,
+                },
+            ],
+            top_memory: vec![ProcessUsage {
+                name: "chrome".into(),
+                cpu_percent: 0.0,
+                memory_bytes: 812 * 1024 * 1024,
+            }],
+        };
+        let palette = crate::app::state::Palette::catppuccin();
+        let area = Rect::new(0, 0, 40, 3);
+        let mut buffer = Buffer::empty(area);
+        render_host_stats(&mut buffer, area, &stats, &palette);
+        let line = |y: u16| {
+            (0..area.width)
+                .map(|x| buffer[(x, y)].symbol().to_owned())
+                .collect::<String>()
+        };
+        assert!(line(0).starts_with(" cpu  23% "), "{}", line(0));
+        assert!(line(0).contains("mem 18.0G/32.0G"), "{}", line(0));
+        assert!(line(0).contains('█'), "{}", line(0));
+        assert_eq!(line(1).trim_end(), " cpu: claude 12% · node 5%");
+        assert_eq!(line(2).trim_end(), " mem: chrome 812M");
+    }
 }

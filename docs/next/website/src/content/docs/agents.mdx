@@ -17,6 +17,20 @@ Press `prefix+shift+s` on an agent to stash it. A stashed agent collapses to one
 
 When `keys.focus_agent` is bound, for example to `"prefix+alt+1..9"`, each card shows its index in the top-right corner. Card behavior is configured under `[ui.sidebar.agents.cards]`; set `enabled = false` to return to compact rows.
 
+## Agent summaries
+
+Herdr can title each agent from what you asked it and what it replied, using a language model you choose. After a Claude Code or Codex agent finishes a turn, Herdr reads your latest prompt and the agent's reply from the agent's own transcript, asks the model for a title of a few words, and shows it as a bold line on the agent's card, in the Goto picker, and as the agent's title in the API. The title is also available as the `summary` pane token for custom sidebar layouts (`$summary`).
+
+Point Herdr at any OpenAI-compatible server:
+
+```toml
+[llm]
+base_url = "http://localhost:11434/v1"   # Ollama, llama.cpp, vLLM, or a hosted API
+model = "qwen3-coder:30b"
+```
+
+Summaries need the `claude` or `codex` integration, which tells Herdr each agent's session id. The model is asked for a short title and Herdr also enforces `max_chars` itself. Each summary is appended to `agent-journal.jsonl` in the session data directory, so an agent's title comes back when its session resumes after a restart, and the journal doubles as a record of what each agent did. Summaries run on the Herdr server that owns the pane; agents on a remote machine are summarized only when that machine runs a Herdr build with this feature. See `[llm]` in the [configuration reference](/docs/config-reference/).
+
 ## Supported agents
 
 Agents get Herdr support in one of two ways: Herdr supports them, or they support Herdr themselves. Either way you see each agent's `idle`, `working`, and `blocked` state, get notified when it finishes or needs you, and can wait on it from scripts.

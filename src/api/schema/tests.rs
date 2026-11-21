@@ -183,7 +183,7 @@ fn bundled_protocol_schema_refs_resolve_inside_bundle() {
 fn generated_protocol_schema_artifact_is_current() {
     let actual = format!(
         "{}\n",
-        serde_json::to_string_pretty(&protocol_schema_document()).unwrap()
+        serde_json::to_string_pretty(&sorted_keys(&protocol_schema_document())).unwrap()
     );
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("docs/next/api/herdr-api.schema.json");
@@ -204,6 +204,25 @@ fn generated_protocol_schema_artifact_is_current() {
         expected, actual,
         "generated API schema artifact is stale; run `HERDR_UPDATE_API_SCHEMA=1 just test-one generated_protocol_schema_artifact_is_current`"
     );
+}
+
+/// Rebuild `value` with object keys in sorted order, independent of whether a
+/// dependency turned on serde_json's `preserve_order`.
+fn sorted_keys(value: &serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Object(object) => serde_json::Value::Object(
+            object
+                .iter()
+                .collect::<std::collections::BTreeMap<_, _>>()
+                .into_iter()
+                .map(|(key, value)| (key.clone(), sorted_keys(value)))
+                .collect(),
+        ),
+        serde_json::Value::Array(values) => {
+            serde_json::Value::Array(values.iter().map(sorted_keys).collect())
+        }
+        _ => value.clone(),
+    }
 }
 
 #[test]

@@ -298,6 +298,28 @@ fn click_machine(state: &mut ClientShellState, id: &ClientEndpointId, badge: boo
 }
 
 #[test]
+fn machine_tree_shrinks_to_its_rows_and_leaves_the_rest_to_agents() {
+    let (mut state, _) = state_with_remote();
+    state.compose(120, 40).unwrap();
+    let divider = state.hits.sidebar_section_divider;
+    let last_machine_row = state
+        .hits
+        .workspaces
+        .iter()
+        .map(|hit| hit.rect.bottom())
+        .max()
+        .expect("workspace rows");
+    // Two machines with one workspace each fit well above the half split.
+    assert!(divider.y < 20, "divider at {}", divider.y);
+    assert!(divider.y >= last_machine_row, "rows hidden: {divider:?}");
+
+    // A dragged split stays the upper bound.
+    state.sidebar_section_split = 0.15;
+    state.compose(120, 40).unwrap();
+    assert_eq!(state.hits.sidebar_section_divider.y, 6);
+}
+
+#[test]
 fn machine_badge_retries_and_reports_the_fresh_diagnostic() {
     let (mut state, id) = state_with_remote();
     state.set_endpoint_status(&id, ClientEndpointStatus::Attention);

@@ -12,6 +12,7 @@ const NESTED_HERDR_MESSAGES: [&str; 6] = [
 ];
 
 mod agent_resume;
+mod agent_summary;
 mod agent_view_eval;
 mod api;
 mod app;
@@ -23,6 +24,7 @@ mod config;
 mod copy_mode;
 mod detect;
 mod events;
+mod host_stats;
 use ghostty_vt as ghostty;
 mod handoff_runtime;
 mod input;
@@ -30,6 +32,7 @@ mod integration;
 mod ipc;
 mod kitty_graphics;
 mod layout;
+mod llm;
 mod logging;
 mod metadata_tokens;
 mod noninteractive_process;
@@ -415,6 +418,22 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 # Set false to run plain ssh against your ssh config unchanged — this does not
 # force keepalive or multiplexing off, it only stops herdr from adding its own.
 # manage_ssh_config = true
+
+# [llm]
+# OpenAI-compatible model server for agent summaries (Ollama, llama.cpp, ...).
+# Empty base_url disables every LLM feature.
+# base_url = "http://localhost:11434/v1"
+# model = "qwen3-coder:30b"
+# api_key_env = ""
+# timeout_seconds = 30
+#
+# [llm.summaries]
+# After each Claude Code or Codex turn, title the agent from your prompt and
+# its reply. Titles are journaled so they return after a restart.
+# enabled = true
+# max_chars = 60
+# max_words = 8
+# journal = true
 
 [experimental]
 # Allow launching herdr from inside a herdr-managed pane.
