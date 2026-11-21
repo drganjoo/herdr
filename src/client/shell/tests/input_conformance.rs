@@ -2108,6 +2108,7 @@ mod windows_records {
     }
 
     // Ratchet (may only go down). Remaining: Ctrl+[ is forwarded as a plain
-    // Escape record rather than its own key record.
-    const WINDOWS_RECORD_FAILURES_BASELINE: usize = 1;
+    // Escape record rather than its own key record. Plus alt+h/j/k/l on both
+    // layouts: default focus_pane_* bindings, so Herdr consumes them.
+    const WINDOWS_RECORD_FAILURES_BASELINE: usize = 9;
 }
