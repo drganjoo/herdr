@@ -82,7 +82,7 @@ install-hooks:
 # Build release binary
 [unix]
 build:
-    cargo build --release --locked
+    scripts/build_release.sh
 
 [windows]
 build:
