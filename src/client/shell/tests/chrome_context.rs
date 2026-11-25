@@ -527,3 +527,47 @@ fn close_confirmation_error_becomes_client_owned_overlay_and_stable_workspace_cl
             if params.workspace_id == "ws_1" && !params.close_group
     ));
 }
+
+#[test]
+fn single_machine_sidebar_shows_the_host_gauge_above_the_spaces() {
+    use crate::host_stats::{HostStats, ProcessUsage};
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.set_snapshot(Box::new(snapshot()));
+    state.set_pane_surface(surface());
+    state.compose(106, 30).expect("sidebar without stats");
+    assert!(state.hits.machines.is_empty(), "only the local machine");
+    let body_without_gauge = state.hits.workspace_body;
+
+    state.host_stats = Some((
+        1,
+        HostStats {
+            cpu_percent: 23.0,
+            memory_used: 8 << 30,
+            memory_total: 32 << 30,
+            top_cpu: vec![ProcessUsage {
+                name: "cargo".into(),
+                cpu_percent: 40.0,
+                memory_bytes: 1 << 30,
+            }],
+            top_memory: vec![ProcessUsage {
+                name: "chrome".into(),
+                cpu_percent: 1.0,
+                memory_bytes: 4 << 30,
+            }],
+        },
+    ));
+    let frame = state.compose(106, 30).expect("sidebar with stats");
+    let rows = frame_rows(&frame);
+    assert!(
+        rows[1].contains("cpu"),
+        "gauge sits under the header: {:?}",
+        rows[1]
+    );
+    assert!(rows.iter().take(4).any(|row| row.contains("cargo")));
+    assert!(rows.iter().take(4).any(|row| row.contains("chrome")));
+    assert_eq!(
+        state.hits.workspace_body.y,
+        body_without_gauge.y + super::super::endpoint_sidebar::HOST_STATS_ROWS,
+        "spaces move down below the gauge"
+    );
+}

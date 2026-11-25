@@ -695,11 +695,14 @@ pub(super) fn fitted_section_split(area: Rect, split: f32, content_rows: usize) 
     split.min(fitted)
 }
 
-/// Lines the CPU/memory gauge takes in the machines section.
-const HOST_STATS_ROWS: u16 = 3;
+const TOP_PROCESSES: usize = crate::host_stats::TOP_PROCESSES;
+
+/// Lines the CPU/memory gauge takes in the machines section: the gauge line
+/// and one line per top process by CPU and by memory.
+pub(super) const HOST_STATS_ROWS: u16 = 1 + 2 * TOP_PROCESSES as u16;
 
 /// `cpu 23% ███░░  mem 18.2/31.9G ███░░` and the top three processes by CPU
-/// and by memory.
+/// and by memory, one per line.
 pub(super) fn render_host_stats(
     buffer: &mut Buffer,
     area: Rect,
@@ -740,13 +743,20 @@ pub(super) fn render_host_stats(
     put(buffer, &mut x, " ", label);
     render_gauge_bar(buffer, &mut x, area, bar_width, memory_percent, palette);
 
+    // One process per line: the list label on its first line, the name on the
+    // left and the figure right-aligned.
     let lists = [
         (
             " cpu: ",
             stats
                 .top_cpu
                 .iter()
-                .map(|process| format!("{} {:.0}%", process.name, process.cpu_percent))
+                .map(|process| {
+                    (
+                        process.name.as_str(),
+                        format!("{:.0}%", process.cpu_percent),
+                    )
+                })
                 .collect::<Vec<_>>(),
         ),
         (
@@ -754,22 +764,34 @@ pub(super) fn render_host_stats(
             stats
                 .top_memory
                 .iter()
-                .map(|process| format!("{} {}", process.name, format_bytes(process.memory_bytes)))
+                .map(|process| (process.name.as_str(), format_bytes(process.memory_bytes)))
                 .collect::<Vec<_>>(),
         ),
     ];
-    for (row, (prefix, entries)) in (1..area.height).zip(lists) {
-        let y = area.y + row;
-        put_text(buffer, area.x, y, area.width, prefix, label);
-        let start = area.x.saturating_add(display_width(prefix));
-        put_text(
-            buffer,
-            start,
-            y,
-            area.right().saturating_sub(start),
-            &entries.join(" · "),
-            value,
-        );
+    let mut y = area.y.saturating_add(1);
+    for (prefix, entries) in lists {
+        for (index, (name, figure)) in entries.iter().take(TOP_PROCESSES).enumerate() {
+            if y >= area.bottom() {
+                return;
+            }
+            if index == 0 {
+                put_text(buffer, area.x, y, area.width, prefix, label);
+            }
+            let start = area.x.saturating_add(display_width(prefix));
+            let figure_width = display_width(figure);
+            let figure_x = area.right().saturating_sub(figure_width + 1).max(start);
+            let name_width = figure_x.saturating_sub(start).saturating_sub(1);
+            put_text(buffer, start, y, name_width, name, value);
+            put_text(
+                buffer,
+                figure_x,
+                y,
+                area.right().saturating_sub(figure_x),
+                figure,
+                value,
+            );
+            y = y.saturating_add(1);
+        }
     }
 }
 
@@ -846,7 +868,7 @@ mod host_stats_tests {
             }],
         };
         let palette = crate::app::state::Palette::catppuccin();
-        let area = Rect::new(0, 0, 40, 3);
+        let area = Rect::new(0, 0, 40, HOST_STATS_ROWS);
         let mut buffer = Buffer::empty(area);
         render_host_stats(&mut buffer, area, &stats, &palette);
         let line = |y: u16| {
@@ -857,7 +879,9 @@ mod host_stats_tests {
         assert!(line(0).starts_with(" cpu  23% "), "{}", line(0));
         assert!(line(0).contains("mem 18.0G/32.0G"), "{}", line(0));
         assert!(line(0).contains('█'), "{}", line(0));
-        assert_eq!(line(1).trim_end(), " cpu: claude 12% · node 5%");
-        assert_eq!(line(2).trim_end(), " mem: chrome 812M");
+        assert_eq!(line(1), format!(" cpu: claude{}12% ", " ".repeat(24)));
+        assert_eq!(line(2), format!("      node{}5% ", " ".repeat(27)));
+        assert_eq!(line(3), format!(" mem: chrome{}812M ", " ".repeat(23)));
+        assert_eq!(line(4).trim_end(), "");
     }
 }

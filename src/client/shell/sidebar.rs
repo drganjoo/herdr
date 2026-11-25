@@ -231,14 +231,39 @@ pub(crate) fn render_sidebar(
             .add_modifier(Modifier::BOLD),
     );
 
+    // This computer's CPU and memory, under the header, when there is room.
+    let gauge_rows = match state.host_stats {
+        Some(stats)
+            if workspace_area.height
+                > WORKSPACE_HEADER_ROWS + super::endpoint_sidebar::HOST_STATS_ROWS + 2 =>
+        {
+            let rows = super::endpoint_sidebar::HOST_STATS_ROWS;
+            super::endpoint_sidebar::render_host_stats(
+                buffer,
+                Rect::new(
+                    workspace_area.x,
+                    workspace_area.y.saturating_add(1),
+                    workspace_area.width,
+                    rows,
+                ),
+                stats,
+                palette,
+            );
+            rows
+        }
+        _ => 0,
+    };
+
     let entries = workspace_entries(snapshot, state.collapsed_groups);
     let body = Rect::new(
         workspace_area.x,
-        workspace_area.y.saturating_add(WORKSPACE_HEADER_ROWS),
+        workspace_area
+            .y
+            .saturating_add(WORKSPACE_HEADER_ROWS + gauge_rows),
         workspace_area.width,
         workspace_area
             .height
-            .saturating_sub(WORKSPACE_HEADER_ROWS + 1),
+            .saturating_sub(WORKSPACE_HEADER_ROWS + gauge_rows + 1),
     );
     hits.workspace_body = body;
     let row_heights = entries
