@@ -12,6 +12,7 @@ const PANE_SHELL_READINESS_RETRY_TIMEOUT: Duration = Duration::from_secs(2);
 pub(crate) mod bindings;
 #[cfg(test)]
 mod bindings_tests;
+mod monitor;
 
 pub(crate) fn command() -> clap::Command {
     bindings::command()
@@ -60,6 +61,7 @@ pub(super) fn run_agent_command(args: &[String]) -> std::io::Result<i32> {
         Operation::Prompt(params) => agent_prompt(params),
         Operation::Start(params) => agent_start(params),
         Operation::Attach(params) => agent_attach(params),
+        Operation::Monitor(params) => monitor::run(params),
         Operation::Explain(params) => agent_explain(params),
     }
 }

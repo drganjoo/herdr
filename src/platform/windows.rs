@@ -1313,6 +1313,46 @@ pub(crate) fn configure_status_command(process: &mut std::process::Command) {
     process.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
 }
 
+pub(crate) fn spawn_monitor_window(command: &std::process::Command) -> std::io::Result<()> {
+    use std::ptr::null;
+    use windows_sys::Win32::System::Threading::{
+        CreateProcessW, CREATE_NEW_CONSOLE, PROCESS_INFORMATION, STARTUPINFOW,
+    };
+
+    let mut args: Vec<u16> = windows_command_line(command)?
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    let startup = STARTUPINFOW {
+        cb: size_of::<STARTUPINFOW>() as u32,
+        ..Default::default()
+    };
+    let mut child = PROCESS_INFORMATION::default();
+    // Let Windows supply the new console's standard handles, even if our output is redirected.
+    let created = unsafe {
+        CreateProcessW(
+            null(),
+            args.as_mut_ptr(),
+            null(),
+            null(),
+            0,
+            CREATE_NEW_CONSOLE,
+            null(),
+            null(),
+            &startup,
+            &mut child,
+        )
+    };
+    if created == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    unsafe {
+        CloseHandle(child.hThread);
+        CloseHandle(child.hProcess);
+    }
+    Ok(())
+}
+
 pub(crate) struct StatusCommandGuard {
     job: usize,
 }

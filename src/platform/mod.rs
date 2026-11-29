@@ -590,6 +590,14 @@ mod windows;
 pub use windows::*;
 
 #[cfg(not(windows))]
+pub(crate) fn spawn_monitor_window(_command: &std::process::Command) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "--window is available on Windows; run agent monitor from a separate terminal",
+    ))
+}
+
+#[cfg(not(windows))]
 pub(crate) use process_cwd as pane_process_cwd;
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]

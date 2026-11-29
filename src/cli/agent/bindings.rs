@@ -209,6 +209,22 @@ pub(crate) struct Explain {
     pub(crate) verbose: bool,
 }
 
+pub(crate) struct Monitor {
+    pub(crate) target: String,
+    pub(crate) transcript: Option<String>,
+    pub(crate) log: Option<String>,
+    pub(crate) window: bool,
+}
+
+cli_projection! {
+    MonitorProjection for Monitor {
+        target => Field::new(String::new()).input(target()),
+        transcript => Field::new(None).input(optional_text("transcript", "PATH").path().help("Use this agent transcript instead of the reported session")),
+        log => Field::new(None).input(optional_text("log", "PATH").path().help("Record events to a new JSONL file")),
+        window => Field::new(false).input(Input::flag("window", |slot, _| { *slot = true; Ok(()) }).help("Open a separate console window on Windows")),
+    }
+}
+
 cli_projection! {
     ExplainProjection for Explain {
         target => Field::new(None).input(Input::positional("target", 0, |slot, value| {
@@ -235,6 +251,7 @@ pub(crate) enum Operation {
     Prompt(AgentPromptParams),
     Start(AgentStartParams),
     Attach(Attach),
+    Monitor(Monitor),
     Explain(Explain),
 }
 
@@ -268,6 +285,7 @@ pub(crate) fn command() -> Command {
             .after_help("The pane must be at its interactive shell prompt. Success means the expected agent was detected in the same terminal and is ready for input.\n\nnext: herdr agent prompt <TARGET> <TEXT> --wait"))
         .subcommand(leaf("attach", AttachProjection::arguments(), "Attach directly to an agent terminal")
             .override_usage("herdr agent attach <TARGET> [OPTIONS]"))
+        .subcommand(leaf("monitor", MonitorProjection::arguments(), "Follow structured Claude Code or Codex activity"))
         .subcommand(leaf("explain", ExplainProjection::arguments(), "Explain agent detection state")
             .group(ArgGroup::new("explain_source").args(["target", "file"]).required(true)))
 }
@@ -297,6 +315,7 @@ pub(crate) fn from_matches(matches: &ArgMatches) -> Result<Operation, ParseError
         }
         "start" => Operation::Start(AgentStartProjection::from_matches(matches)?),
         "attach" => Operation::Attach(AttachProjection::from_matches(matches)?),
+        "monitor" => Operation::Monitor(MonitorProjection::from_matches(matches)?),
         "explain" => Operation::Explain(ExplainProjection::from_matches(matches)?),
         _ => return Err(ParseError::Usage(format!("unknown agent command: {name}"))),
     })
