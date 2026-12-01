@@ -1,9 +1,11 @@
 use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use crate::api::schema::AgentStatus;
 use crate::protocol::{ClientShellAgent, ClientShellSnapshot, PaneSurfaceFrame};
 
 pub(super) const COMPLETION_HIGHLIGHT_MS: u64 = 10_000;
+const BLOCKED_VIEW_DISMISS: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct EndpointAgentPresentation {
@@ -12,6 +14,10 @@ pub(super) struct EndpointAgentPresentation {
     completed: HashMap<String, u64>,
     completed_at_unix_ms: HashMap<String, u64>,
     working: HashSet<String>,
+    /// Blocked pane being viewed, its state sequence, and when viewing began.
+    blocked_view: Option<(String, u64, Instant)>,
+    /// Blocked state sequences this client has viewed long enough to dismiss.
+    dismissed: HashMap<String, u64>,
     /// Mirror of the user-owned stash for this machine; survives server restarts.
     stashed: HashSet<String>,
     pending_completions: Option<(
@@ -56,6 +62,8 @@ impl EndpointAgentPresentation {
             self.completed.clear();
             self.completed_at_unix_ms.clear();
             self.working.clear();
+            self.blocked_view = None;
+            self.dismissed.clear();
             self.acknowledged.extend(
                 snapshot
                     .agents
@@ -69,6 +77,8 @@ impl EndpointAgentPresentation {
             .map(|agent| agent.pane_id.as_str())
             .collect();
         self.acknowledged
+            .retain(|pane_id, _| pane_ids.contains(pane_id.as_str()));
+        self.dismissed
             .retain(|pane_id, _| pane_ids.contains(pane_id.as_str()));
         self.completed
             .retain(|pane_id, _| pane_ids.contains(pane_id.as_str()));
@@ -167,6 +177,43 @@ impl EndpointAgentPresentation {
         changed
     }
 
+    /// Dismiss a blocked highlight after uninterrupted viewing. Only this
+    /// client's presentation changes; the server still reports the real state.
+    pub(super) fn dismiss_viewed_blocked(
+        &mut self,
+        snapshot: &mut ClientShellSnapshot,
+        viewed_pane: Option<&str>,
+        now: Instant,
+    ) -> bool {
+        let Some(agent) = snapshot.agents.iter_mut().find(|agent| {
+            Some(agent.pane_id.as_str()) == viewed_pane
+                && agent.agent_status == AgentStatus::Blocked
+        }) else {
+            self.blocked_view = None;
+            return false;
+        };
+        let since = match &self.blocked_view {
+            Some((pane_id, seq, since))
+                if *pane_id == agent.pane_id && *seq == agent.state_change_seq =>
+            {
+                *since
+            }
+            _ => {
+                self.blocked_view = Some((agent.pane_id.clone(), agent.state_change_seq, now));
+                return false;
+            }
+        };
+        if now.saturating_duration_since(since) < BLOCKED_VIEW_DISMISS {
+            return false;
+        }
+        self.blocked_view = None;
+        self.dismissed
+            .insert(agent.pane_id.clone(), agent.state_change_seq);
+        agent.agent_status = AgentStatus::Idle;
+        project_aggregate_status(snapshot);
+        true
+    }
+
     pub(super) fn completed_at(&self, pane_id: &str) -> Option<u64> {
         self.completed_at_unix_ms.get(pane_id).copied()
     }
@@ -207,10 +254,14 @@ impl EndpointAgentPresentation {
     }
 
     fn projected_status(&self, agent: &ClientShellAgent) -> AgentStatus {
+        let dismissed = self.dismissed.get(&agent.pane_id) == Some(&agent.state_change_seq);
         match agent.agent_status {
+            AgentStatus::Blocked if dismissed => AgentStatus::Idle,
             // The summarizer saw the turn end on a question: it waits on the
-            // user exactly like a blocked prompt, seen or not.
-            AgentStatus::Idle | AgentStatus::Done if asks_question(agent) => AgentStatus::Blocked,
+            // user exactly like a blocked prompt until answered or dismissed.
+            AgentStatus::Idle | AgentStatus::Done if !dismissed && asks_question(agent) => {
+                AgentStatus::Blocked
+            }
             AgentStatus::Idle | AgentStatus::Done => {
                 if self.seen(agent) {
                     AgentStatus::Idle
@@ -358,6 +409,44 @@ mod tests {
         let mut answered = snapshot(AgentStatus::Idle, 2, 3);
         presentation.project_snapshot(&mut answered);
         assert_ne!(answered.agents[0].agent_status, AgentStatus::Blocked);
+    }
+
+    #[test]
+    fn continuous_viewing_dismisses_only_the_current_blocked_state() {
+        let start = Instant::now();
+        let at = |secs| start + Duration::from_secs(secs);
+        let pane = Some("agent-pane");
+        for (status, tokens) in [
+            (AgentStatus::Blocked, Vec::new()),
+            (
+                AgentStatus::Idle,
+                vec![(AWAITING_INPUT_TOKEN.into(), "1".into())],
+            ),
+        ] {
+            let asked = |seq, revision| {
+                let mut snapshot = snapshot(status, seq, revision);
+                snapshot.agents[0].tokens = tokens.clone();
+                snapshot
+            };
+            let mut presentation = EndpointAgentPresentation::default();
+            let mut current = asked(2, 1);
+            presentation.project_snapshot(&mut current);
+            assert!(!presentation.dismiss_viewed_blocked(&mut current, pane, at(0)));
+            // Looking away restarts the countdown.
+            assert!(!presentation.dismiss_viewed_blocked(&mut current, None, at(9)));
+            assert!(!presentation.dismiss_viewed_blocked(&mut current, pane, at(11)));
+            assert!(!presentation.dismiss_viewed_blocked(&mut current, pane, at(20)));
+            assert!(presentation.dismiss_viewed_blocked(&mut current, pane, at(21)));
+            assert_eq!(current.agents[0].agent_status, AgentStatus::Idle);
+
+            let mut refreshed = asked(2, 2);
+            presentation.project_snapshot(&mut refreshed);
+            assert_eq!(refreshed.agents[0].agent_status, AgentStatus::Idle);
+
+            let mut asked_again = asked(4, 3);
+            presentation.project_snapshot(&mut asked_again);
+            assert_eq!(asked_again.agents[0].agent_status, AgentStatus::Blocked);
+        }
     }
 
     #[test]

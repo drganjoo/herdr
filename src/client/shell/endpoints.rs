@@ -685,6 +685,27 @@ impl ClientShellState {
         changed
     }
 
+    pub(crate) fn tick_blocked_view(&mut self, now: std::time::Instant) -> bool {
+        let mut changed = false;
+        for endpoint in &mut self.endpoints {
+            let active = endpoint.endpoint_id == self.active_endpoint_id;
+            let Some(snapshot) = endpoint.snapshot.as_deref_mut() else {
+                continue;
+            };
+            let viewed = (active && self.outer_focused != Some(false))
+                .then(|| snapshot.focused_pane_id.clone())
+                .flatten();
+            if endpoint
+                .agent_presentation
+                .dismiss_viewed_blocked(snapshot, viewed.as_deref(), now)
+            {
+                self.snapshot = endpoint.snapshot.clone();
+                changed = true;
+            }
+        }
+        changed
+    }
+
     #[cfg(test)]
     pub(crate) fn set_endpoint_snapshot(
         &mut self,
