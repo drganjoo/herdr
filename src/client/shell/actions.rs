@@ -10,6 +10,13 @@ impl ClientShellState {
             crate::input::KeybindMatch::Action(crate::input::KeybindAction::Detach) => {
                 outcome.detach = true;
             }
+            crate::input::KeybindMatch::Action(crate::input::KeybindAction::MovePane) => {
+                self.open_move_pane(outcome);
+            }
+            crate::input::KeybindMatch::Action(crate::input::KeybindAction::OpenTodoList) => {
+                self.open_todo_overlay();
+                outcome.repaint = true;
+            }
             crate::input::KeybindMatch::Action(crate::input::KeybindAction::ToggleSidebar) => {
                 self.sidebar_collapsed = !self.sidebar_collapsed;
                 self.sidebar_collapsed_manual = true;
@@ -369,6 +376,7 @@ impl ClientShellState {
             crate::api::schema::Method::WorkspaceCreate(params) => params.focus,
             crate::api::schema::Method::TabCreate(params) => params.focus,
             crate::api::schema::Method::PaneSplit(params) => params.focus,
+            crate::api::schema::Method::PaneMoveAdjacent(params) => params.focus,
             _ => false,
         };
         if changes_focus {
@@ -575,6 +583,28 @@ impl ClientShellState {
         }
         match pending.kind {
             PendingEndpointKind::Generic => {}
+            PendingEndpointKind::MovePane => {
+                use crate::api::schema::{PaneMoveReason, ResponseResult};
+                match result {
+                    Ok(ResponseResult::PaneMove { move_result }) if move_result.changed => {
+                        return (false, Vec::new());
+                    }
+                    Ok(ResponseResult::PaneMove { move_result }) => {
+                        let message = match move_result.reason {
+                            Some(PaneMoveReason::ZoomedTab) => {
+                                "Unzoom both tabs before moving a pane"
+                            }
+                            Some(PaneMoveReason::SameTab) => "Choose a target pane in another tab",
+                            None => "The server did not move the pane",
+                        };
+                        self.set_endpoint_error(message);
+                    }
+                    Ok(_) => self
+                        .set_endpoint_error("The server returned an unexpected pane move result"),
+                    Err(_) => {}
+                }
+                return (true, Vec::new());
+            }
             PendingEndpointKind::PaneLinkResolve { .. }
             | PendingEndpointKind::PaneFindProcess { .. } => unreachable!("handled above"),
             PendingEndpointKind::ProductAnnouncementDismiss { version, id } => {

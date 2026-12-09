@@ -550,6 +550,7 @@ impl ClientShellState {
             return true;
         }
         match self.overlay.as_mut() {
+            Some(ClientShellOverlay::Todo(todo)) => todo.insert_text(text),
             Some(ClientShellOverlay::Rename(rename)) => {
                 rename.input.insert(text);
                 true
@@ -577,6 +578,16 @@ impl ClientShellState {
         outcome: &mut ClientShellInput,
     ) {
         use crossterm::event::KeyModifiers;
+
+        if matches!(self.overlay, Some(ClientShellOverlay::Todo(_))) {
+            self.route_todo_key(key, outcome);
+            return;
+        }
+
+        if matches!(self.overlay, Some(ClientShellOverlay::MovePane(_))) {
+            self.route_move_pane_key(key, outcome);
+            return;
+        }
 
         if matches!(self.overlay, Some(ClientShellOverlay::Onboarding)) {
             if matches!(

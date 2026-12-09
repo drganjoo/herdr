@@ -231,6 +231,7 @@ impl HeadlessServer {
                 | Method::PaneClose(_)
                 | Method::PaneEditScrollback(_)
                 | Method::PaneMove(_)
+                | Method::PaneMoveAdjacent(_)
                 | Method::PaneSplit(_)
                 | Method::TabClose(_)
                 | Method::TabCreate(_)
@@ -259,6 +260,7 @@ impl HeadlessServer {
                 | Method::PaneInputSet(_)
                 | Method::PaneLinkActivate(_)
                 | Method::PaneLinkResolve(_)
+                | Method::PaneMoveAdjacent(_)
                 | Method::PaneRename(_)
                 | Method::PaneResize(_)
                 | Method::PaneScroll(_)
@@ -854,10 +856,11 @@ impl HeadlessServer {
             api::schema::Method::TabCreate(params) => params.focus,
             _ => false,
         };
-        let inspect_pane_move = matches!(
-            &msg.request.method,
-            api::schema::Method::PaneMove(params) if params.focus
-        );
+        let inspect_pane_move = match &msg.request.method {
+            api::schema::Method::PaneMove(params) => params.focus,
+            api::schema::Method::PaneMoveAdjacent(params) => params.focus,
+            _ => false,
+        };
         let response_proxy = (agent_focus_target.is_some() || inspect_pane_move).then(|| {
             let (proxy_tx, proxy_rx) = std::sync::mpsc::channel();
             let original = std::mem::replace(&mut msg.respond_to, proxy_tx);

@@ -4,7 +4,9 @@ use clap::ArgMatches;
 
 use super::projection::ParseError;
 use crate::api::schema::panes::{PaneMetadataProjection, PaneMoveProjection, PaneSwapProjection};
-use crate::api::schema::{Method, PaneDirection, PaneMoveDestination};
+use crate::api::schema::{
+    Method, PaneDirection, PaneMoveAdjacentParams, PaneMoveDestination, SplitDirection,
+};
 
 pub(crate) fn command() -> clap::Command {
     bindings::command()
@@ -151,10 +153,27 @@ fn move_pane(matches: &ArgMatches) -> Result<Method, ParseError> {
     params.destination = if let Some(tab) = text("tab") {
         let split =
             text("split").ok_or_else(|| ParseError::Usage("missing required --split".into()))?;
+        let tab_id = super::normalize_tab_id(&tab);
+        let target_pane_id = text("target-pane").map(|value| super::normalize_pane_id(&value));
+        let direction = direction(&split)?;
+        let split = match direction {
+            PaneDirection::Right => SplitDirection::Right,
+            PaneDirection::Down => SplitDirection::Down,
+            PaneDirection::Left | PaneDirection::Up => {
+                return Ok(Method::PaneMoveAdjacent(PaneMoveAdjacentParams {
+                    pane_id: params.pane_id,
+                    tab_id,
+                    target_pane_id,
+                    direction,
+                    ratio,
+                    focus: params.focus,
+                }));
+            }
+        };
         PaneMoveDestination::Tab {
-            tab_id: super::normalize_tab_id(&tab),
-            target_pane_id: text("target-pane").map(|value| super::normalize_pane_id(&value)),
-            split: bindings::parse_choice(bindings::SPLITS, "split direction", &split)?,
+            tab_id,
+            target_pane_id,
+            split,
             ratio,
         }
     } else if matches.get_flag("new-tab") {

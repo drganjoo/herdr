@@ -31,8 +31,8 @@ impl Mode {
             Self::Pane => "hjkl/arrows focus  n/r split right  d split down  x close  f zoom  c rename  Esc done",
             Self::Tab => "h/l/arrows switch  1-9 select  n new  x close  r rename  Esc done",
             Self::Resize => "hjkl/arrows resize  +/- grow/shrink width  Esc done",
-            Self::Move => "hjkl/arrows swap panes  n/p cycle swap  Esc done",
-            Self::Session => "w workspaces  n new workspace  r rename  d detach  c settings  Esc done",
+            Self::Move => "hjkl/arrows swap panes  n/p cycle swap  m move to tab  Esc done",
+            Self::Session => "w workspaces  n new workspace  r rename  d detach  c settings  t to-do list  Esc done",
         }
     }
 }
@@ -89,6 +89,7 @@ fn mode_action(mode: Mode, code: KeyCode) -> Option<(Action, bool)> {
         (Mode::Pane, KeyCode::Char('c')) => Action::RenamePane,
         (Mode::Pane, KeyCode::Char('w')) => Action::ToggleSidebar,
         (Mode::Pane, KeyCode::Char('p')) => Action::CyclePaneNext,
+        (Mode::Move, KeyCode::Char('m')) => Action::MovePane,
         (Mode::Tab, KeyCode::Char('n')) => Action::NewTab,
         (Mode::Tab, KeyCode::Char('x')) => Action::CloseTab,
         (Mode::Tab, KeyCode::Char('r')) => Action::RenameTab,
@@ -104,6 +105,7 @@ fn mode_action(mode: Mode, code: KeyCode) -> Option<(Action, bool)> {
         (Mode::Session, KeyCode::Char('n')) => Action::NewWorkspace,
         (Mode::Session, KeyCode::Char('r')) => Action::RenameWorkspace,
         (Mode::Session, KeyCode::Char('c')) => Action::Settings,
+        (Mode::Session, KeyCode::Char('t')) => Action::OpenTodoList,
         (Mode::Session, KeyCode::Char('l')) => Action::ReloadConfig,
         (_, KeyCode::Char('?')) => Action::Help,
         _ => return None,
@@ -255,7 +257,7 @@ pub(super) fn help_groups() -> Vec<crate::input::KeybindHelpGroup> {
         ("Ctrl+r", "resize mode: hjkl/arrows resize; +/- change width"),
         ("Ctrl+h", "move mode: hjkl/arrows swap panes; n/p swap right/left"),
         ("Ctrl+s", "scroll/copy mode: hjkl move; / search; v select; y copy; q exit"),
-        ("Ctrl+o", "session mode: w workspaces; n new workspace; r rename; d detach; c settings; l reload"),
+        ("Ctrl+o", "session mode: w workspaces; n new workspace; r rename; d detach; c settings; l reload; t to-do list"),
         ("Ctrl+g", "lock/unlock: forward every other key to the pane"),
         ("Alt+h/j/k/l", "focus left/down/up/right (also Alt+arrows)"),
         ("Alt+n / Alt+f", "split right / toggle zoom"),

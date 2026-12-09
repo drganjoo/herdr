@@ -1,8 +1,77 @@
 use super::*;
 use crate::api::schema::{
-    ErrorResponse, PaneMoveDestination, PaneMoveParams, PaneMoveResult, ResponseResult,
-    SuccessResponse,
+    ErrorResponse, Method, PaneDirection, PaneMoveAdjacentParams, PaneMoveDestination,
+    PaneMoveParams, PaneMoveResult, ResponseResult, SuccessResponse,
 };
+
+#[tokio::test]
+async fn client_pane_move_places_the_running_terminal_on_each_side() {
+    use PaneDirection::{Down, Left, Right, Up};
+
+    for direction in [Left, Right, Up, Down] {
+        let mut server = pane_move_server();
+        let start = &server.app.state.workspaces[0].tabs[0];
+        let terminal_id = start.terminal_id(start.root_pane).unwrap().to_string();
+        let source_id = server.app.public_pane_id(0, start.root_pane).unwrap();
+        let target_id = server
+            .app
+            .public_pane_id(1, server.app.state.workspaces[1].tabs[0].root_pane)
+            .unwrap();
+        let target_tab = server.app.public_tab_id(1, 0).unwrap();
+        let (_control, _render) = connect_test_shell(&mut server, 9, 100, 30);
+        let (respond_to, response_rx) = std::sync::mpsc::channel();
+        assert!(server.handle_client_shell_api_request(
+            9,
+            crate::api::ApiRequestMessage {
+                request: crate::api::schema::Request {
+                    id: "move-adjacent".into(),
+                    method: Method::PaneMoveAdjacent(PaneMoveAdjacentParams {
+                        pane_id: source_id,
+                        tab_id: target_tab.clone(),
+                        target_pane_id: Some(target_id.clone()),
+                        direction,
+                        ratio: Some(0.7),
+                        focus: true,
+                    }),
+                },
+                respond_to,
+                response_write_complete: None,
+            }
+        ));
+        let response = response_rx.recv().unwrap();
+        let ResponseResult::PaneMove { move_result } =
+            serde_json::from_str::<SuccessResponse>(&response)
+                .unwrap()
+                .result
+        else {
+            panic!("expected pane move result");
+        };
+        assert!(move_result.changed);
+        assert_eq!(move_result.pane.terminal_id, terminal_id);
+        assert_eq!(server.shell_tab_id_for_client(9), Some(target_tab));
+        let rect = |id: &str| {
+            move_result
+                .target_layout
+                .panes
+                .iter()
+                .find(|pane| pane.pane_id == id)
+                .unwrap()
+                .rect
+        };
+        let source = rect(&move_result.pane.pane_id);
+        let target = rect(&target_id);
+        assert!(
+            match direction {
+                Left => source.x < target.x && source.width < target.width,
+                Right => source.x > target.x && source.width < target.width,
+                Up => source.y < target.y && source.height < target.height,
+                Down => source.y > target.y && source.height < target.height,
+            },
+            "unexpected placement for {direction:?}: {source:?}, {target:?}"
+        );
+        shutdown_test_runtimes(&mut server);
+    }
+}
 
 fn pane_move_server() -> HeadlessServer {
     let mut server = test_headless_server();

@@ -500,6 +500,12 @@
           "description": "Open settings."
         },
         {
+          "key": "keys.todo_list",
+          "type": "keybinding",
+          "default": "\"prefix+t\"",
+          "description": "Open the to-do list."
+        },
+        {
           "key": "keys.new_workspace",
           "type": "keybinding",
           "default": "\"prefix+shift+n\"",
@@ -708,6 +714,12 @@
           "type": "keybinding",
           "default": "\"prefix+shift+p\"",
           "description": "Rename the focused pane."
+        },
+        {
+          "key": "keys.move_pane",
+          "type": "keybinding",
+          "default": "\"prefix+m\"",
+          "description": "Open the pane move picker."
         },
         {
           "key": "keys.edit_scrollback",

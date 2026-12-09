@@ -285,6 +285,15 @@ remain `pane.swap`; moving to the source tab returns `changed: false` with
 `reason: "same_tab"`. Moves involving a zoomed source or target tab return
 `changed: false` with `reason: "zoomed_tab"`.
 
+`pane.move_adjacent` moves a pane to an existing tab with `direction` set to
+`left`, `right`, `up`, or `down`. It accepts `pane_id`, `tab_id`, an optional
+`target_pane_id`, and optional `ratio` and `focus`. The ratio is the share of
+the split kept by the target pane. The same tab and zoom restrictions apply.
+
+```json
+{"id":"req_move_left","method":"pane.move_adjacent","params":{"pane_id":"w1:p2","tab_id":"w1:t2","target_pane_id":"w1:p3","direction":"left","focus":true}}
+```
+
 The response is `type: "pane_move"` with `changed`, optional `reason`,
 `previous_pane_id`, `previous_workspace_id`, `previous_tab_id`, the moved
 `pane`, optional `source_layout`, `target_layout`, optional created workspace or

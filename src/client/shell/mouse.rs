@@ -1383,6 +1383,14 @@ impl ClientShellState {
                 return;
             }
         }
+        if matches!(self.overlay, Some(ClientShellOverlay::Todo(_))) {
+            self.route_todo_mouse(mouse.kind, point, outcome);
+            return;
+        }
+        if matches!(self.overlay, Some(ClientShellOverlay::MovePane(_))) {
+            self.route_move_pane_mouse(mouse.kind, point, outcome);
+            return;
+        }
         if matches!(self.overlay, Some(ClientShellOverlay::GlobalMenu(_))) {
             let row_hit = self
                 .hits
