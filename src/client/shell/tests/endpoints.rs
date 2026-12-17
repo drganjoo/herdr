@@ -3186,3 +3186,33 @@ fn machine_split_shortcut_toggles_and_picks_only_connected_machines() {
         &ClientEndpointId::Local
     );
 }
+
+#[test]
+fn machine_sidebar_shrinks_host_stats_before_hiding_workspaces() {
+    use crate::host_stats::{HostStats, ProcessUsage};
+    let (mut state, _) = state_with_remote();
+    let process = ProcessUsage {
+        name: "cargo".into(),
+        cpu_percent: 40.0,
+        memory_bytes: 1 << 30,
+    };
+    state.host_stats = Some((
+        1,
+        HostStats {
+            cpu_percent: 23.0,
+            memory_used: 8 << 30,
+            memory_total: 32 << 30,
+            top_cpu: vec![process.clone(); 3],
+            top_memory: vec![process; 3],
+        },
+    ));
+
+    let short = frame_rows(&state.compose(80, 24).unwrap());
+    assert!(short[1].contains("cpu"), "{short:?}");
+    assert!(!short.iter().any(|row| row.contains("cargo")), "{short:?}");
+    assert_eq!(state.hits.workspace_max_scroll, 0, "{short:?}");
+
+    let tall = frame_rows(&state.compose(80, 60).unwrap());
+    assert!(tall.iter().any(|row| row.contains("cargo")), "{tall:?}");
+    assert_eq!(state.hits.workspace_max_scroll, 0, "{tall:?}");
+}

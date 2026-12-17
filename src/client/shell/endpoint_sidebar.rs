@@ -333,12 +333,12 @@ pub(super) fn render_expanded(
     } else {
         0
     };
-    let content_rows = row_heights
+    let list_rows = row_heights
         .iter()
         .chain(&gaps)
         .map(|h| usize::from(*h))
-        .sum::<usize>()
-        + usize::from(gauge_rows);
+        .sum::<usize>();
+    let content_rows = list_rows + usize::from(gauge_rows);
     let split = fitted_section_split(area, state.sidebar_section_split, content_rows);
     let (workspace_area, detail_area) = crate::ui::expanded_sidebar_sections(area, split);
     hits.sidebar_section_divider = crate::ui::sidebar_section_divider_rect(area, split);
@@ -353,8 +353,9 @@ pub(super) fn render_expanded(
             .add_modifier(Modifier::BOLD),
     );
     // This computer's CPU and memory, under the header.
+    let gauge_rows = fitted_host_stats_rows(workspace_area.height, list_rows);
     let gauge_rows = match state.host_stats {
-        Some(stats) if workspace_area.height > WORKSPACE_HEADER_ROWS + gauge_rows + 2 => {
+        Some(stats) if gauge_rows > 0 => {
             render_host_stats(
                 buffer,
                 Rect::new(
@@ -700,6 +701,23 @@ const TOP_PROCESSES: usize = crate::host_stats::TOP_PROCESSES;
 /// Lines the CPU/memory gauge takes in the machines section: the gauge line
 /// and one line per top process by CPU and by memory.
 pub(super) const HOST_STATS_ROWS: u16 = 1 + 2 * TOP_PROCESSES as u16;
+
+/// List rows the per-process lines must leave visible, when the list has them.
+const HOST_STATS_MIN_LIST_ROWS: usize = 8;
+
+/// Gauge rows that fit above a list of `list_rows`: the per-process lines give
+/// way first, then the gauge line itself.
+fn fitted_host_stats_rows(section_height: u16, list_rows: usize) -> u16 {
+    let available = section_height.saturating_sub(WORKSPACE_HEADER_ROWS + 1);
+    let wanted = list_rows.clamp(2, HOST_STATS_MIN_LIST_ROWS);
+    if usize::from(available.saturating_sub(HOST_STATS_ROWS)) >= wanted {
+        HOST_STATS_ROWS
+    } else if available > 2 {
+        1
+    } else {
+        0
+    }
+}
 
 /// `cpu 23% ███░░  mem 18.2/31.9G ███░░` and the top three processes by CPU
 /// and by memory, one per line.
