@@ -1781,8 +1781,18 @@ impl ClientShellState {
             return;
         }
 
+        if mouse.kind == MouseEventKind::Down(MouseButton::Left)
+            && self.focus_split_view(point, outcome)
+        {
+            return;
+        }
+
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Right) => {
+                if self.config.mouse_capture && self.open_machine_split_menu(point) {
+                    outcome.repaint = true;
+                    return;
+                }
                 let pane_hit = self
                     .hits
                     .panes

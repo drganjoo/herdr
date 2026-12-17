@@ -33,6 +33,7 @@ mod loop_config;
 mod notifications;
 mod shell;
 mod shell_runtime;
+mod split_view;
 mod startup;
 mod state;
 mod terminal_geometry;
@@ -674,6 +675,7 @@ async fn run_client_loop(
 
     // Main event loop.
     let mut client_timer = timer::ClientLoopTimer::new();
+    let mut split_subscription = split_view::SplitSubscription::default();
     let mut power_monitor = crate::platform::HostPowerMonitor::start(
         state.shell.is_some() && !is_remote_client && state.attach_escape.is_none(),
     );
@@ -769,6 +771,9 @@ async fn run_client_loop(
                     }
                 }
             }
+        }
+        if pending_activation.is_none() {
+            split_subscription.reconcile(&state, &mut write_stream);
         }
         let now = std::time::Instant::now();
         while let Some(event) = power_monitor.try_recv() {
@@ -1433,6 +1438,9 @@ async fn run_client_loop(
                 if let Err(error) = endpoint_catalog.store_selection() {
                     warn!(%error, "failed to persist desired endpoint selection");
                 }
+                if pending_activation.is_none() && write_stream.active_id() != &endpoint_id {
+                    split_subscription.handoff_to(&endpoint_id);
+                }
                 begin_endpoint_activation(
                     &mut state,
                     &mut write_stream,
@@ -1487,6 +1495,13 @@ async fn run_client_loop(
                 let activation_message = pending_activation
                     .as_ref()
                     .is_some_and(|pending| pending.accepts_endpoint(&endpoint_id, generation));
+                let split_message = !endpoint_active
+                    && !activation_message
+                    && split_subscription.accepts(&endpoint_id, generation)
+                    && matches!(
+                        message.as_ref(),
+                        ServerMessage::PaneSurface(_) | ServerMessage::PaneSurfacePatch(_)
+                    );
                 let command_response = match message.as_ref() {
                     ServerMessage::ClientShellEndpointResponseChunk {
                         boot_id,
@@ -1500,12 +1515,14 @@ async fn run_client_loop(
                     ),
                     _ => false,
                 };
-                if !endpoint::accepts_endpoint_message(
-                    endpoint_active,
-                    activation_message,
-                    command_response,
-                    message.as_ref(),
-                ) {
+                if !split_message
+                    && !endpoint::accepts_endpoint_message(
+                        endpoint_active,
+                        activation_message,
+                        command_response,
+                        message.as_ref(),
+                    )
+                {
                     continue;
                 }
                 // Target presentation effects may arrive as soon as surface.set(true) is
@@ -1545,6 +1562,15 @@ async fn run_client_loop(
                         )));
                     }
                     ServerMessage::PaneSurface(surface) => {
+                        if split_message {
+                            split_subscription.receive_surface(
+                                &mut state,
+                                &endpoint_id,
+                                generation,
+                                surface,
+                            );
+                            continue;
+                        }
                         if activation_message {
                             let progress = pending_activation.as_mut().map(|pending| {
                                 pending.receive_surface(&endpoint_id, generation, surface)
@@ -1580,6 +1606,15 @@ async fn run_client_loop(
                         }
                     }
                     ServerMessage::PaneSurfacePatch(patch) => {
+                        if split_message {
+                            split_subscription.receive_patch(
+                                &mut state,
+                                &endpoint_id,
+                                generation,
+                                &patch,
+                            );
+                            continue;
+                        }
                         let patch_started = crate::render_prof::timer();
                         let apply_started = crate::render_prof::timer();
                         let outcome = state

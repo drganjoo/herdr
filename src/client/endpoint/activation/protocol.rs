@@ -214,7 +214,7 @@ pub(super) fn focus_request(
     )
 }
 
-pub(super) fn surface_interest_request(
+pub(crate) fn surface_interest_request(
     boot_id: &str,
     request_id: String,
     active: bool,

@@ -304,6 +304,29 @@ pub(super) fn online_agent_targets(
         .collect()
 }
 
+fn machine_navigator_row(endpoint: &ClientShellEndpoint, stale: bool) -> ClientNavigatorRow {
+    ClientNavigatorRow {
+        depth: 0,
+        label: endpoint.label.to_owned(),
+        meta: String::new(),
+        detail: String::new(),
+        agent: None,
+        status: None,
+        title: None,
+        completed_at: None,
+        stashed: false,
+        stale,
+        current: false,
+        target: ClientNavigatorTarget::Machine {
+            endpoint_id: endpoint.endpoint_id.clone(),
+        },
+        agent_entry: false,
+        hint: None,
+        location: None,
+        matched_pid: None,
+    }
+}
+
 pub(super) fn navigator_rows(
     endpoints: &[ClientShellEndpoint],
     active_endpoint_id: &ClientEndpointId,
@@ -328,6 +351,13 @@ pub(super) fn navigator_rows(
         let value = value.to_lowercase();
         words.iter().all(|word| value.contains(word))
     };
+    if navigator.choose_split_machine {
+        return endpoints
+            .iter()
+            .filter(|endpoint| endpoint.can_split_with_local() && text(&endpoint.label))
+            .map(|endpoint| machine_navigator_row(endpoint, false))
+            .collect();
+    }
     let filtering = navigator.filter.is_some() || !query.is_empty();
     let federated = endpoints.len() > 1;
     let depth_offset = u8::from(federated);
@@ -518,26 +548,7 @@ pub(super) fn navigator_rows(
         }
         if !filtering || endpoint_query_matches || !endpoint_rows.is_empty() {
             if federated {
-                rows.push(ClientNavigatorRow {
-                    depth: 0,
-                    label: endpoint.label.to_owned(),
-                    meta: String::new(),
-                    detail: String::new(),
-                    agent: None,
-                    status: None,
-                    title: None,
-                    completed_at: None,
-                    stashed: false,
-                    stale,
-                    current: false,
-                    target: ClientNavigatorTarget::Machine {
-                        endpoint_id: endpoint.endpoint_id.clone(),
-                    },
-                    agent_entry: false,
-                    hint: None,
-                    location: None,
-                    matched_pid: None,
-                });
+                rows.push(machine_navigator_row(endpoint, stale));
             }
             rows.extend(endpoint_rows);
         }

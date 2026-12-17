@@ -19,6 +19,10 @@ impl ClientShellState {
                 outcome.resize = true;
                 self.persist_chrome_preferences(outcome);
             }
+            crate::input::KeybindMatch::Action(crate::input::KeybindAction::ToggleMachineSplit) => {
+                self.toggle_machine_split_from_keyboard(outcome);
+                outcome.repaint = true;
+            }
             crate::input::KeybindMatch::Action(action) => {
                 if self.workspace_preview_action_blocked()
                     && matches!(

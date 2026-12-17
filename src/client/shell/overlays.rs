@@ -737,7 +737,11 @@ fn render_navigator_overlay(
         q.x + 2,
         q.y,
         q.width.saturating_sub(4),
-        " Go to ",
+        if n.choose_split_machine {
+            " Show beside Local "
+        } else {
+            " Go to "
+        },
         Style::default().fg(p.accent).bg(p.panel_bg),
     );
     let rows = super::aggregate_navigation::navigator_rows(endpoints, active_endpoint_id, n);
@@ -755,7 +759,12 @@ fn render_navigator_overlay(
             }
         )
     } else if n.query.is_empty() {
-        " / search agents and terminals".to_owned()
+        if n.choose_split_machine {
+            " / search machines"
+        } else {
+            " / search agents and terminals"
+        }
+        .to_owned()
     } else {
         format!(" / {}", n.query)
     };
@@ -780,6 +789,11 @@ fn render_navigator_overlay(
             "terminals"
         }
     );
+    let count = if n.choose_split_machine {
+        String::new()
+    } else {
+        count
+    };
     let now_ms = super::agent_sidebar::unix_now_ms();
     put_text(
         b,
@@ -844,7 +858,11 @@ fn render_navigator_overlay(
             body.x,
             body.y,
             body.width,
-            " No matching agents or terminals",
+            if n.choose_split_machine {
+                " No matching connected machines"
+            } else {
+                " No matching agents or terminals"
+            },
             Style::default().fg(p.overlay0).bg(p.panel_bg),
         );
     }
@@ -1120,7 +1138,9 @@ fn render_navigator_overlay(
         i.x,
         i.bottom() - 1,
         i.width,
-        if n.search_focused {
+        if n.choose_split_machine {
+            " ↑↓ select · / search · enter open · esc back"
+        } else if n.search_focused {
             " search type · move ↑↓/ctrl+n/p · open enter · back esc"
         } else {
             " ↑↓/j/k rows · ←→ workspace · / search · n needs you · a/b/w/i/d filter · enter open · esc close"

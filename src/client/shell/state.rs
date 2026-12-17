@@ -399,6 +399,7 @@ pub(super) struct ClientNavigatorPidLookup {
 
 #[derive(Debug, Default)]
 pub(super) struct ClientNavigatorOverlay {
+    pub(super) choose_split_machine: bool,
     pub(super) query: TextEditor,
     pub(super) search_focused: bool,
     pub(super) selected: Option<ClientNavigatorTarget>,
@@ -549,6 +550,7 @@ pub(super) struct ClientWorktreeRemoveOverlay {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ClientContextMenuAction {
+    ToggleMachineSplit,
     Rename,
     Close,
     NewWorktree,
@@ -568,6 +570,10 @@ pub(super) enum ClientContextMenuAction {
 
 #[derive(Debug)]
 pub(super) enum ClientContextMenuTarget {
+    Machine {
+        endpoint_id: ClientEndpointId,
+        split: bool,
+    },
     Workspace {
         workspace_id: String,
         is_git: bool,
@@ -947,6 +953,7 @@ pub(crate) struct ClientShellState {
     pub(super) hits: ShellHitMap,
     pub(super) endpoints: Vec<ClientShellEndpoint>,
     pub(super) active_endpoint_id: ClientEndpointId,
+    pub(super) split_view: Option<super::split_view::SplitView>,
     pub(super) collapsed_endpoints: HashSet<ClientEndpointId>,
     pub(super) mode: ClientShellMode,
     pub(super) navigate_workspace_id: Option<WorkspaceNavigationTarget>,
@@ -1138,6 +1145,7 @@ impl ClientShellState {
             hits: ShellHitMap::default(),
             endpoints: vec![local_endpoint()],
             active_endpoint_id: ClientEndpointId::Local,
+            split_view: None,
             collapsed_endpoints: HashSet::new(),
             mode: ClientShellMode::Terminal,
             navigate_workspace_id: None,
@@ -1299,14 +1307,26 @@ impl ClientShellState {
         }
     }
 
-    pub(super) fn layout(&self, cols: u16, rows: u16) -> ClientShellLayout {
+    pub(super) fn unsplit_layout(&self, cols: u16, rows: u16) -> ClientShellLayout {
         self.config.layout(
             cols,
             rows,
             self.sidebar_collapsed,
-            self.focused_tab_count(),
+            if self.split_view.is_some() {
+                0
+            } else {
+                self.focused_tab_count()
+            },
             self.sidebar_width,
         )
+    }
+
+    pub(super) fn layout(&self, cols: u16, rows: u16) -> ClientShellLayout {
+        let mut layout = self.unsplit_layout(cols, rows);
+        if let Some((active, _)) = self.split_areas(layout) {
+            layout.pane_surface = active;
+        }
+        layout
     }
 
     pub(crate) fn surface_size(&self, cols: u16, rows: u16) -> ClientSurfaceSize {

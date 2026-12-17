@@ -303,6 +303,10 @@ pub(super) fn begin_endpoint_activation(
         }
         return Ok(());
     }
+    let closed_split = state
+        .shell
+        .as_mut()
+        .is_some_and(|shell| shell.close_split_for_other_machine(&endpoint_id));
     let Some(shell) = state.shell.as_ref() else {
         return Ok(());
     };
@@ -314,6 +318,9 @@ pub(super) fn begin_endpoint_activation(
         state.reported_cell_size.1,
         state.pixel_mouse_available(),
     );
+    if closed_split {
+        endpoints.send(&resize);
+    }
     match endpoint::PendingEndpointActivation::prepare(
         shell,
         endpoints,

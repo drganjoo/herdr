@@ -237,6 +237,9 @@ impl ClientShellState {
         let Some(ClientShellOverlay::Navigator(navigator)) = self.overlay.as_mut() else {
             return;
         };
+        if navigator.choose_split_machine {
+            return;
+        }
         let pid = navigator
             .query
             .trim()
@@ -391,7 +394,13 @@ impl ClientShellState {
         };
         let activated = match target {
             ClientNavigatorTarget::Machine { endpoint_id } => {
-                self.activate_endpoint(endpoint_id, outcome)
+                if matches!(&self.overlay, Some(ClientShellOverlay::Navigator(navigator)) if navigator.choose_split_machine)
+                {
+                    self.toggle_machine_split(endpoint_id, outcome);
+                    true
+                } else {
+                    self.activate_endpoint(endpoint_id, outcome)
+                }
             }
             ClientNavigatorTarget::Workspace {
                 endpoint_id,
@@ -852,6 +861,10 @@ impl ClientShellState {
             if code == KeyCode::Char('u') && modifiers.contains(KeyModifiers::CONTROL) {
                 self.move_navigator_selection(-8);
                 outcome.repaint = true;
+                return;
+            }
+            if matches!(&self.overlay, Some(ClientShellOverlay::Navigator(navigator)) if navigator.choose_split_machine)
+            {
                 return;
             }
             if let Some(filter) = match code {

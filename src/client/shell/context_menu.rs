@@ -6,6 +6,14 @@ impl ClientContextMenuOverlay {
 
         let item = |label, action| ClientContextMenuItem { label, action };
         match &self.target {
+            ClientContextMenuTarget::Machine { split, .. } => vec![item(
+                if *split {
+                    "Close side-by-side view"
+                } else {
+                    "Show beside Local"
+                },
+                Action::ToggleMachineSplit,
+            )],
             ClientContextMenuTarget::Workspace { is_git: false, .. } => {
                 vec![item("Rename", Action::Rename), item("Close", Action::Close)]
             }
@@ -192,6 +200,9 @@ impl ClientShellState {
             return;
         };
         match menu.target {
+            ClientContextMenuTarget::Machine { endpoint_id, .. } => {
+                self.toggle_machine_split(endpoint_id, outcome);
+            }
             ClientContextMenuTarget::Workspace {
                 workspace_id,
                 close_group,

@@ -145,7 +145,10 @@ impl ClientShellState {
                 &self.config.palette,
             );
         }
-        FrameData::from_ratatui_buffer_with_hyperlinks(&buffer, None, &[])
+        self.draw_split_chrome(&mut buffer, layout.pane_surface);
+        let mut frame = FrameData::from_ratatui_buffer_with_hyperlinks(&buffer, None, &[]);
+        self.draw_split_surface(&mut frame);
+        frame
     }
 
     pub(crate) fn compose(
@@ -198,6 +201,12 @@ impl ClientShellState {
             return None;
         }
         let layout = self.layout(cols, rows);
+        if self.split_peer(cols, rows).is_some()
+            && (surface.frame.width, surface.frame.height)
+                != (layout.pane_surface.width, layout.pane_surface.height)
+        {
+            return Some(self.compose_unavailable(cols, rows).into());
+        }
         if self.last_tab_bar_width != Some(layout.tab_bar.width) {
             self.last_tab_bar_width = Some(layout.tab_bar.width);
             self.reveal_focused_tab = true;
@@ -351,7 +360,9 @@ impl ClientShellState {
             self.hits.tab_scroll_left = Rect::default();
             self.hits.tab_scroll_right = Rect::default();
         }
+        self.draw_split_chrome(&mut buffer, layout.pane_surface);
         let mut frame = FrameData::from_ratatui_buffer_with_hyperlinks(&buffer, None, &[]);
+        self.draw_split_surface(&mut frame);
         let mode_bar_cells = mode_bar.map(|bar| {
             let start = usize::from(bar.y) * usize::from(frame.width) + usize::from(bar.x);
             frame.cells[start..start + usize::from(bar.width)].to_vec()

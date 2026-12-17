@@ -3044,3 +3044,145 @@ fn navigator_foreign_workspace_heading_keeps_the_workspace_target() {
         }] if activated == &endpoint_id && workspace_id == "ws_1"
     ));
 }
+
+#[test]
+fn split_machine_tabs_keep_their_sides_and_scope_focus_to_the_clicked_machine() {
+    let (mut state, remote) = state_with_remote();
+    let local = ClientEndpointId::Local;
+    let (cols, rows) = (120, 30);
+    state.compose(cols, rows).unwrap();
+    let machine = state
+        .hits
+        .machines
+        .iter()
+        .find(|hit| hit.endpoint_id == remote)
+        .unwrap();
+    assert!(state.open_machine_split_menu((machine.rect.x, machine.rect.y)));
+    let mut outcome = ClientShellInput::default();
+    state.activate_context_menu_item(0, &mut outcome);
+    assert!(outcome.resize);
+    let layout = state.unsplit_layout(cols, rows);
+    let (left, right) = state.split_areas(layout).unwrap();
+    let (_, size) = state.split_peer(cols, rows).unwrap();
+    assert_eq!(state.surface_size(cols, rows), size);
+    assert!(left.right() < right.x);
+
+    let make_surface = |boot: &str, marker: &str| {
+        let mut view = surface();
+        let mut buffer = Buffer::empty(Rect::new(0, 0, size.cols, size.rows));
+        buffer.set_string(0, 0, marker, Style::default());
+        view.boot_id = boot.into();
+        view.frame =
+            FrameData::from_ratatui_buffer_with_hyperlinks(&buffer, view.frame.cursor, &[]);
+        view
+    };
+    state.set_endpoint_snapshot_for_generation(&local, 1, Box::new(snapshot()));
+    state.set_pane_surface(make_surface("boot-1", "LOCAL"));
+    state.store_split_surface(&remote, 2, make_surface("remote-boot", "REMOTE"));
+    let frame = state.compose(cols, rows).unwrap();
+    let lines = frame_rows(&frame);
+    assert!(lines[left.y as usize].contains("LOCAL"));
+    assert!(lines[right.y as usize].contains("REMOTE"));
+    assert_eq!(frame.cursor.as_ref().unwrap().x, left.x + 1);
+
+    let mut outcome = ClientShellInput::default();
+    assert!(state.focus_split_view((right.x, right.y), &mut outcome));
+    assert!(outcome.requests.is_empty());
+    assert!(matches!(
+        outcome.actions.as_slice(),
+        [ClientShellAction::ActivateEndpoint {
+            endpoint_id,
+            target: Some(ClientEndpointFocusTarget::Pane(pane)),
+        }] if endpoint_id == &remote && pane == "pane_1"
+    ));
+
+    assert!(state.activate_endpoint_projection(&remote));
+    state.set_pane_surface(make_surface("remote-boot", "REMOTE"));
+    assert_eq!(state.split_areas(layout), Some((right, left)));
+    let frame = state.compose(cols, rows).unwrap();
+    assert!(frame_rows(&frame)[left.y as usize].contains("LOCAL"));
+    assert_eq!(frame.cursor.as_ref().unwrap().x, right.x + 1);
+
+    state.mark_endpoint_disconnected(&local);
+    let frame = state.compose(cols, rows).unwrap();
+    assert!(!frame_rows(&frame)[left.y as usize].contains("LOCAL"));
+    assert!(frame_rows(&frame)[right.y as usize].contains("REMOTE"));
+    let mut outcome = ClientShellInput::default();
+    assert!(state.focus_split_view((left.x, left.y), &mut outcome));
+    assert!(outcome.actions.is_empty());
+
+    state.toggle_machine_split(remote, &mut outcome);
+    assert!(outcome.resize);
+    assert!(state.split_peer(cols, rows).is_none());
+}
+
+#[test]
+fn machine_split_shortcut_toggles_and_picks_only_connected_machines() {
+    let (mut state, remote) = state_with_remote();
+    let press =
+        |code, modifiers| RawInputEvent::Key(crate::input::TerminalKey::new(code, modifiers));
+    let toggle = |state: &mut ClientShellState| {
+        state.handle_raw_events(vec![
+            press(KeyCode::Char('b'), KeyModifiers::CONTROL),
+            press(KeyCode::Char('m'), KeyModifiers::NONE),
+        ])
+    };
+
+    assert!(toggle(&mut state).resize);
+    assert_eq!(state.split_peer(120, 30).unwrap().0, &remote);
+    assert!(toggle(&mut state).resize);
+    assert!(state.split_peer(120, 30).is_none());
+
+    let first = remote_profile();
+    let second = SavedSshEndpoint::new("Test", "test", "agents").unwrap();
+    let other = ClientEndpointId::Ssh(second.id.clone());
+    let offline = SavedSshEndpoint::new("Offline", "offline", "agents").unwrap();
+    state.set_endpoint_catalog(&[first, second, offline]);
+    state.set_endpoint_status(&other, ClientEndpointStatus::Online);
+
+    state.set_pane_surface(surface());
+    let outcome = toggle(&mut state);
+    assert!(outcome.repaint);
+    assert!(!outcome.resize);
+    let Some(ClientShellOverlay::Navigator(navigator)) = &state.overlay else {
+        panic!("expected the machine picker");
+    };
+    let choices: Vec<_> =
+        render::client_navigator_rows(&state.endpoints, &ClientEndpointId::Local, navigator)
+            .into_iter()
+            .map(|row| row.target)
+            .collect();
+    assert_eq!(
+        choices,
+        [
+            ClientNavigatorTarget::Machine {
+                endpoint_id: remote.clone()
+            },
+            ClientNavigatorTarget::Machine {
+                endpoint_id: other.clone()
+            },
+        ],
+    );
+
+    let outcome = state.handle_raw_events(vec![
+        press(KeyCode::Down, KeyModifiers::NONE),
+        press(KeyCode::Enter, KeyModifiers::NONE),
+    ]);
+    assert!(outcome.resize);
+    assert!(outcome.actions.is_empty());
+    assert!(state.overlay.is_none());
+    assert_eq!(state.split_peer(120, 30).unwrap().0, &other);
+
+    assert!(toggle(&mut state).resize);
+    assert!(state.activate_endpoint_projection(&remote));
+    state.set_pane_surface({
+        let mut view = surface();
+        view.boot_id = "remote-boot".into();
+        view
+    });
+    assert!(toggle(&mut state).resize);
+    assert_eq!(
+        state.split_peer(120, 30).unwrap().0,
+        &ClientEndpointId::Local
+    );
+}

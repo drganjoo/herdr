@@ -9,6 +9,7 @@ pub(crate) use model::{
     PendingEndpointActivation, SurfaceActivationProgress,
 };
 use model::{ActivationEvidence, ActivationPhase, EndpointLease};
+pub(crate) use protocol::surface_interest_request;
 use protocol::*;
 
 const ACTIVATION_TIMEOUT: Duration = Duration::from_secs(5);
