@@ -482,13 +482,13 @@ impl Tab {
         &mut self,
         target_pane_id: PaneId,
         moved: MovedPane,
-        direction: Direction,
+        placement: (Direction, bool),
         ratio: f32,
         focus: bool,
     ) -> Result<PaneId, MovedPane> {
         if !self
             .layout
-            .insert_pane_near(target_pane_id, moved.pane_id, direction, ratio, focus)
+            .insert_pane_near(target_pane_id, moved.pane_id, placement, ratio, focus)
         {
             return Err(moved);
         }

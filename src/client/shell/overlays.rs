@@ -1,6 +1,7 @@
 use super::*;
 
 mod settings_overlay;
+mod todo_overlay;
 mod worktree_overlays;
 
 #[derive(Default)]
@@ -10,6 +11,8 @@ pub(crate) struct OverlayRender {
     pub(crate) primary: Rect,
     pub(crate) clear: Rect,
     pub(crate) cancel: Rect,
+    pub(in crate::client::shell) todo: TodoHits,
+    pub(in crate::client::shell) move_pane: MovePaneHits,
     pub(crate) navigator_popup: Rect,
     pub(crate) navigator_search: Rect,
     pub(crate) navigator_rows: Vec<(Rect, ClientNavigatorTarget)>,
@@ -64,6 +67,8 @@ pub(crate) fn render_client_overlay(
             render_release_notes_overlay(b, v, &s.update_install_command, p)
         }
         ClientShellOverlay::Rename(v) => render_rename_overlay(b, v, p),
+        ClientShellOverlay::Todo(v) => todo_overlay::render(b, v, s, p),
+        ClientShellOverlay::MovePane(v) => render_move_pane(b, v, p),
         ClientShellOverlay::ConfirmClose(v) => render_confirm_close_overlay(b, v, p),
         ClientShellOverlay::Help(v) => render_help_overlay(b, v, k, p, config.zellij_keymap),
         ClientShellOverlay::Navigator(v) => {
@@ -83,6 +88,156 @@ pub(crate) fn render_client_overlay(
         }
         ClientShellOverlay::ContextMenu(_) | ClientShellOverlay::GlobalMenu(_) => None,
     }
+}
+
+fn render_move_pane(
+    buffer: &mut Buffer,
+    picker: &MovePaneOverlay,
+    palette: &Palette,
+) -> Option<OverlayRender> {
+    use crate::api::schema::PaneDirection;
+
+    let area = popup(buffer.area, 86, 22)?;
+    let inner = panel(buffer, area, palette.accent, palette.panel_bg)?;
+    let mut hits = MovePaneHits::default();
+    let base = Style::default().fg(palette.text).bg(palette.panel_bg);
+    let title = base.fg(palette.accent).add_modifier(Modifier::BOLD);
+    let muted = base.fg(palette.overlay1);
+    let selected = title.bg(palette.surface0);
+    put_text(
+        buffer,
+        area.x + 2,
+        area.y,
+        area.width.saturating_sub(4),
+        " Move pane ",
+        title,
+    );
+
+    if inner.height >= 8 && inner.width >= 24 {
+        let left_x = inner.x + 1;
+        let left_width = inner.width / 3;
+        let right_x = left_x + left_width + 1;
+        let right_width = inner.right() - right_x - 1;
+        put_text(buffer, left_x, inner.y, left_width, "Source", title);
+        put_text(buffer, right_x, inner.y, right_width, "Target", title);
+        put_text(
+            buffer,
+            left_x,
+            inner.y + 2,
+            left_width,
+            &picker.source.location,
+            muted,
+        );
+        put_text(
+            buffer,
+            left_x,
+            inner.y + 3,
+            left_width,
+            &picker.source.title,
+            base,
+        );
+
+        let footer = inner.bottom() - 3;
+        let content_top = inner.y + 2;
+        let visible = usize::from((footer - content_top) / 2);
+        let first = picker
+            .selected
+            .saturating_sub(visible / 2)
+            .min(picker.targets.len().saturating_sub(visible));
+        if picker.targets.is_empty() {
+            put_text(
+                buffer,
+                right_x,
+                content_top,
+                right_width,
+                "No other unzoomed tabs",
+                muted,
+            );
+        }
+        for (index, target) in picker.targets.iter().enumerate().skip(first).take(visible) {
+            let y = content_top + 2 * (index - first) as u16;
+            let row = Rect::new(right_x, y, right_width, 2);
+            let active = index == picker.selected;
+            if active {
+                buffer.set_style(row, selected);
+            }
+            put_text(
+                buffer,
+                right_x,
+                y,
+                right_width,
+                &target.location,
+                if active { selected } else { muted },
+            );
+            put_text(
+                buffer,
+                right_x,
+                y + 1,
+                right_width,
+                &target.title,
+                if active { selected } else { base },
+            );
+            hits.targets.push((row, index));
+        }
+
+        if !picker.targets.is_empty() {
+            let buttons = [
+                ("Top (k)", "Top", PaneDirection::Up),
+                ("Bottom (j)", "Down", PaneDirection::Down),
+                ("Left (h)", "Left", PaneDirection::Left),
+                ("Right (l)", "Right", PaneDirection::Right),
+            ];
+            let width = (inner.width - 2) / 4;
+            for (index, (label, short_label, direction)) in buttons.into_iter().enumerate() {
+                let rect = Rect::new(left_x + index as u16 * width, footer, width - 1, 1);
+                let style = if direction == picker.direction {
+                    selected
+                } else {
+                    base
+                };
+                buffer.set_style(rect, style);
+                put_text(
+                    buffer,
+                    rect.x,
+                    rect.y,
+                    rect.width,
+                    if width >= 12 { label } else { short_label },
+                    style,
+                );
+                hits.directions.push((rect, direction));
+            }
+        }
+        let footer = inner.bottom() - 1;
+        hits.cancel = Rect::new(inner.right() - 11, footer, 10, 1);
+        put_text(
+            buffer,
+            hits.cancel.x,
+            footer,
+            hits.cancel.width,
+            "Esc Cancel",
+            muted,
+        );
+        if !picker.targets.is_empty() {
+            hits.submit = Rect::new(left_x, footer, 10, 1);
+            put_text(buffer, left_x, footer, 10, "Enter Move", title);
+            if inner.width >= 40 {
+                put_text(
+                    buffer,
+                    left_x + 13,
+                    footer,
+                    inner.width - 26,
+                    "↑/↓ Select target",
+                    muted,
+                );
+            }
+        }
+    }
+
+    Some(OverlayRender {
+        area,
+        move_pane: hits,
+        ..OverlayRender::default()
+    })
 }
 
 pub(crate) fn render_global_menu(

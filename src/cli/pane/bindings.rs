@@ -343,7 +343,7 @@ pub(crate) fn destination() -> Field<PaneMoveDestination> {
     // Clap skips `requires` when the required arg conflicts with a present one,
     // so each destination's options also conflict with the other destinations.
     .input(value("split", "DIRECTION").configure(|arg| {
-        choices(arg, SPLITS)
+        choices(arg, DIRECTIONS)
             .requires("tab")
             .conflicts_with_all(["new-tab", "new-workspace"])
     }))

@@ -265,6 +265,10 @@ mod tests {
             actual.remove("pane.find_process").as_deref(),
             Some("acfd6c5e25de11f5b4da6ee7f60af97a9577a30aa2cc1b559de03ff6e11f3803")
         );
+        assert_eq!(
+            actual.remove("pane.move_adjacent").as_deref(),
+            Some("eaa9421a58ce6436a256a580c6de93514ef0a9f660306c975d63727b530c48b9")
+        );
 
         assert_eq!(
             actual, expected,

@@ -31,6 +31,19 @@ If you want to end the session and stop its panes, stop the server:
 herdr server stop
 ```
 
+## Move a pane to another tab
+
+Focus the pane you want to move and press `ctrl+b`, then `m` (`prefix+m`). The picker shows the source on the left and destination panes on the right. Use the Up and Down arrows or click to select a destination. Choose **Top** (`k`), **Bottom** (`j`), **Left** (`h`), or **Right** (`l`), then press Enter or click **Move**. The terminal keeps running and Herdr follows it to the destination tab.
+
+## To-do list
+
+Press `ctrl+b`, then `t` (`prefix+t`), or open **to-do list** from the main menu. In the Zellij-style keymap, press `ctrl+o`, then `t`. Herdr saves a personal list on the client for the focused pane's folder.
+
+- Press `a` to add an item, type its text, and press Enter to save.
+- Select an item with the mouse or arrow keys. Press Delete to remove it.
+- Press `l` to link the selected item to the pane you opened the list from. Press `l` again to unlink it when that same pane is focused.
+- Press Enter on a linked item to jump to its pane. If the pane closes, moves to another workspace, or the server restarts, you can link the item again.
+
 ## Remote work through normal SSH
 
 SSH to the machine that has the code and credentials, then run Herdr there:

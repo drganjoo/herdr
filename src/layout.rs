@@ -198,7 +198,7 @@ impl TileLayout {
         &mut self,
         target: PaneId,
         moved: PaneId,
-        direction: Direction,
+        (direction, before): (Direction, bool),
         ratio: f32,
         focus: bool,
     ) -> bool {
@@ -212,7 +212,12 @@ impl TileLayout {
         let Some(node) = find_pane_mut(&mut self.root, target) else {
             return false;
         };
-        *node = split_node(target, direction, moved, valid_split_ratio(ratio));
+        let ratio = valid_split_ratio(ratio);
+        *node = if before {
+            split_node(moved, direction, target, 1.0 - ratio)
+        } else {
+            split_node(target, direction, moved, ratio)
+        };
         if focus {
             self.set_focus(moved);
         }
@@ -779,7 +784,13 @@ mod tests {
             .split_pane(absent, Direction::Vertical, 0.5)
             .is_none());
         for (target, moved) in [(absent, PaneId::alloc()), (root, second), (root, root)] {
-            assert!(!layout.insert_pane_near(target, moved, Direction::Vertical, 0.3, true));
+            assert!(!layout.insert_pane_near(
+                target,
+                moved,
+                (Direction::Vertical, false),
+                0.3,
+                true
+            ));
         }
         assert_eq!(pane_rects(&layout), before);
         assert_eq!(split_snapshot(&layout), splits);
@@ -997,7 +1008,7 @@ mod tests {
         let (mut layout, root) = TileLayout::new();
         let moved = pane(99);
 
-        assert!(layout.insert_pane_near(root, moved, Direction::Horizontal, 0.25, true));
+        assert!(layout.insert_pane_near(root, moved, (Direction::Horizontal, false), 0.25, true));
 
         assert_eq!(layout.pane_count(), 2);
         assert_eq!(layout.pane_ids(), vec![root, moved]);
@@ -1324,7 +1335,13 @@ mod tests {
         let mut layout = sample_layout();
         layout.focus_pane(pane(4));
 
-        assert!(layout.insert_pane_near(pane(1), pane(9), Direction::Horizontal, 0.5, false));
+        assert!(layout.insert_pane_near(
+            pane(1),
+            pane(9),
+            (Direction::Horizontal, false),
+            0.5,
+            false
+        ));
 
         assert_eq!(layout.focused(), pane(4));
         assert!(layout.close_focused());

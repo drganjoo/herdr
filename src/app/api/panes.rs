@@ -6,10 +6,10 @@ use crate::api::schema::{
     PaneDirection, PaneEdgesParams, PaneEdgesResult, PaneFindProcessParams,
     PaneFocusDirectionParams, PaneFocusDirectionReason, PaneFocusDirectionResult, PaneInfo,
     PaneInputSetParams, PaneLayoutPane, PaneLayoutParams, PaneLayoutRect, PaneLayoutSnapshot,
-    PaneLayoutSplit, PaneListParams, PaneMoveDestination, PaneMoveParams, PaneMoveReason,
-    PaneMoveResult, PaneNeighborParams, PaneNeighborResult, PaneProcessInfo, PaneProcessInfoParams,
-    PaneProcessInfoProcess, PaneReadParams, PaneReadResult, PaneReleaseAgentParams,
-    PaneRenameParams, PaneReportAgentParams, PaneReportAgentSessionParams,
+    PaneLayoutSplit, PaneListParams, PaneMoveAdjacentParams, PaneMoveDestination, PaneMoveParams,
+    PaneMoveReason, PaneMoveResult, PaneNeighborParams, PaneNeighborResult, PaneProcessInfo,
+    PaneProcessInfoParams, PaneProcessInfoProcess, PaneReadParams, PaneReadResult,
+    PaneReleaseAgentParams, PaneRenameParams, PaneReportAgentParams, PaneReportAgentSessionParams,
     PaneReportMetadataParams, PaneResizeParams, PaneResizeReason, PaneResizeResult,
     PaneScrollParams, PaneSelectionReadParams, PaneSendInputParams, PaneSendKeysParams,
     PaneSendTextParams, PaneSplitParams, PaneSwapParams, PaneSwapReason, PaneSwapResult,
@@ -979,6 +979,36 @@ impl App {
     }
 
     pub(super) fn handle_pane_move(&mut self, id: String, params: PaneMoveParams) -> String {
+        self.move_pane(id, params, false)
+    }
+
+    pub(super) fn handle_pane_move_adjacent(
+        &mut self,
+        id: String,
+        params: PaneMoveAdjacentParams,
+    ) -> String {
+        use crate::api::schema::SplitDirection;
+        let split = match params.direction {
+            PaneDirection::Left | PaneDirection::Right => SplitDirection::Right,
+            PaneDirection::Up | PaneDirection::Down => SplitDirection::Down,
+        };
+        self.move_pane(
+            id,
+            PaneMoveParams {
+                pane_id: params.pane_id,
+                destination: PaneMoveDestination::Tab {
+                    tab_id: params.tab_id,
+                    target_pane_id: params.target_pane_id,
+                    split,
+                    ratio: params.ratio,
+                },
+                focus: params.focus,
+            },
+            matches!(params.direction, PaneDirection::Left | PaneDirection::Up),
+        )
+    }
+
+    fn move_pane(&mut self, id: String, params: PaneMoveParams, before: bool) -> String {
         let PaneMoveParams {
             pane_id,
             destination,
@@ -1241,7 +1271,7 @@ impl App {
                         target_tab_idx,
                         target_pane_id,
                         moved,
-                        direction,
+                        (direction, before),
                         ratio,
                         focus,
                     ) {

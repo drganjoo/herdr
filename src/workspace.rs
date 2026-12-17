@@ -919,7 +919,7 @@ impl Workspace {
         tab_idx: usize,
         target_pane_id: PaneId,
         moved: MovedPane,
-        direction: Direction,
+        placement: (Direction, bool),
         ratio: f32,
         focus: bool,
     ) -> Result<PaneId, MovedPane> {
@@ -927,7 +927,7 @@ impl Workspace {
         let Some(tab) = self.tabs.get_mut(tab_idx) else {
             return Err(moved);
         };
-        tab.insert_existing_pane(target_pane_id, moved, direction, ratio, focus)?;
+        tab.insert_existing_pane(target_pane_id, moved, placement, ratio, focus)?;
         if !self.public_pane_numbers.contains_key(&pane_id) {
             self.register_new_pane_with_number(pane_id, self.next_public_pane_number);
         }
@@ -1555,7 +1555,7 @@ mod tests {
                 0,
                 missing_target,
                 taken.moved,
-                Direction::Horizontal,
+                (Direction::Horizontal, false),
                 0.5,
                 true,
             )

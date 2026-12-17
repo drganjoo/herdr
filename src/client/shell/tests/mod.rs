@@ -5,6 +5,7 @@ use crate::protocol::{
     PaneSurfaceSplit, PaneSurfaceSplitDirection, SurfaceRect,
 };
 use crossterm::event::MouseEvent;
+mod move_pane;
 mod text_editing;
 
 pub(super) fn snapshot() -> ClientShellSnapshot {
@@ -263,4 +264,5 @@ mod mobile;
 mod mouse_selection;
 mod popup_focus_projection;
 mod startup_overlays;
+mod todos;
 mod zellij_keymap;

@@ -183,6 +183,7 @@ mod tests {
             "pane.split",
             "pane.swap",
             "pane.move",
+            "pane.move_adjacent",
             "pane.zoom",
             "pane.focus_direction",
             "pane.resize",

@@ -9,6 +9,7 @@ use crate::api::schema::{
 const AGENT_START_POLL_INTERVAL: Duration = Duration::from_millis(100);
 const PANE_SHELL_READINESS_RETRY_TIMEOUT: Duration = Duration::from_secs(2);
 
+mod acp;
 pub(crate) mod bindings;
 #[cfg(test)]
 mod bindings_tests;
@@ -61,6 +62,7 @@ pub(super) fn run_agent_command(args: &[String]) -> std::io::Result<i32> {
         Operation::Prompt(params) => agent_prompt(params),
         Operation::Start(params) => agent_start(params),
         Operation::Attach(params) => agent_attach(params),
+        Operation::Acp(argv) => acp::run(&argv),
         Operation::Monitor(params) => monitor::run(params),
         Operation::Explain(params) => agent_explain(params),
     }

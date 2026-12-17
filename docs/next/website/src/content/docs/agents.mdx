@@ -31,6 +31,28 @@ model = "qwen3-coder:30b"
 
 Summaries need the `claude` or `codex` integration, which tells Herdr each agent's session id. The model is asked for a short title and Herdr also enforces `max_chars` itself. Each summary is appended to `agent-journal.jsonl` in the session data directory, so an agent's title comes back when its session resumes after a restart, and the journal doubles as a record of what each agent did. Summaries run on the Herdr server that owns the pane; agents on a remote machine are summarized only when that machine runs a Herdr build with this feature. See `[llm]` in the [configuration reference](/docs/config-reference/).
 
+The journal rotates at 4 MiB. Herdr keeps the active file and up to nine archives with UTC timestamps in their filenames. Herdr searches the retained archives when restoring a title.
+
+## Launch an ACP agent in a popup
+
+Use a popup binding to start an interactive Agent Client Protocol session in the focused pane's working directory. This example assumes the `codex-acp` adapter is installed on the machine that owns the pane. You can use another ACP v1 stdio adapter and pass its arguments after the executable.
+
+```toml
+[[keys.command]]
+key = "prefix+shift+a"
+type = "popup"
+description = "Open ACP agent"
+command = '"$HERDR_BIN_PATH" agent acp codex-acp'
+width = "90%"
+height = "85%"
+```
+
+On Windows, use `command = 'call "%HERDR_BIN_PATH%" agent acp codex-acp'`. Configure the binding on the Herdr server that owns the pane.
+
+The popup starts a separate ACP session in the active pane's working directory. It displays each JSON-RPC message on one color-coded row. Use Up and Down to select a row, Left and Right to scroll horizontally, and `c` to copy the entire selected line. Home goes to the oldest available row and End follows new messages.
+
+Press Enter to compose a prompt and Enter again to send it. When the adapter requests permission, compose `/permission REQUEST OPTION` to select a listed option or `/deny REQUEST` to decline. Use `/cancel` to interrupt a turn. Press `q` from the traffic view or submit `/quit` to close the popup.
+
 ## Supported agents
 
 Agents get Herdr support in one of two ways: Herdr supports them, or they support Herdr themselves. Either way you see each agent's `idle`, `working`, and `blocked` state, get notified when it finishes or needs you, and can wait on it from scripts.

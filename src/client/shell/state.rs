@@ -115,6 +115,8 @@ pub(super) struct ShellHitMap {
     pub(super) global_launcher: Rect,
     pub(super) notification_toast: Rect,
     pub(super) global_menu_rows: Vec<(Rect, usize)>,
+    pub(super) todo: TodoHits,
+    pub(super) move_pane: MovePaneHits,
     pub(super) context_menu_rows: Vec<(Rect, usize)>,
     pub(super) overlay_primary: Rect,
     pub(super) overlay_clear: Rect,
@@ -292,7 +294,9 @@ pub(super) enum ClientShellOverlayKind {
     WorktreeRemove,
     ContextMenu,
     GlobalMenu,
+    Todo,
     Settings,
+    MovePane,
 }
 
 #[derive(Debug)]
@@ -638,6 +642,8 @@ pub(super) enum ClientShellOverlay {
     WorktreeRemove(ClientWorktreeRemoveOverlay),
     ContextMenu(ClientContextMenuOverlay),
     GlobalMenu(ClientGlobalMenuOverlay),
+    Todo(ClientTodoOverlay),
+    MovePane(MovePaneOverlay),
     Settings(ClientSettingsOverlay),
 }
 
@@ -656,6 +662,8 @@ impl ClientShellOverlay {
             Self::WorktreeRemove(_) => ClientShellOverlayKind::WorktreeRemove,
             Self::ContextMenu(_) => ClientShellOverlayKind::ContextMenu,
             Self::GlobalMenu(_) => ClientShellOverlayKind::GlobalMenu,
+            Self::Todo(_) => ClientShellOverlayKind::Todo,
+            Self::MovePane(_) => ClientShellOverlayKind::MovePane,
             Self::Settings(_) => ClientShellOverlayKind::Settings,
         }
     }
@@ -664,6 +672,7 @@ impl ClientShellOverlay {
 #[derive(Debug)]
 pub(super) enum PendingEndpointKind {
     Generic,
+    MovePane,
     ProductAnnouncementDismiss {
         version: String,
         id: String,
