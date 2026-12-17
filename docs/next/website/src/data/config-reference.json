@@ -868,7 +868,7 @@
         {
           "key": "keys.toggle_machine_split",
           "type": "keybinding",
-          "default": "\"prefix+m\"",
+          "default": "\"prefix+shift+m\"",
           "description": "Toggle the side-by-side machine view."
         },
         {

@@ -69,7 +69,7 @@ pub(super) fn render(
             let index = first + offset;
             let area = Rect::new(inner.x, content_top + offset as u16, inner.width, 1);
             let style = if index == todo.selected {
-                base.fg(panel_contrast_fg(palette)).bg(palette.accent)
+                base.fg(palette.accent_foreground()).bg(palette.accent)
             } else {
                 base
             };

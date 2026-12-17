@@ -3124,7 +3124,7 @@ fn machine_split_shortcut_toggles_and_picks_only_connected_machines() {
     let toggle = |state: &mut ClientShellState| {
         state.handle_raw_events(vec![
             press(KeyCode::Char('b'), KeyModifiers::CONTROL),
-            press(KeyCode::Char('m'), KeyModifiers::NONE),
+            press(KeyCode::Char('m'), KeyModifiers::SHIFT),
         ])
     };
 

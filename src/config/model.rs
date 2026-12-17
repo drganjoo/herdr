@@ -464,7 +464,7 @@ pub struct KeysConfig {
     pub resize_pane_right: BindingConfig,
     /// Toggle sidebar collapse. Default: "prefix+b"
     pub toggle_sidebar: BindingConfig,
-    /// Toggle the side-by-side machine view. Default: "prefix+m".
+    /// Toggle the side-by-side machine view. Default: "prefix+shift+m".
     pub toggle_machine_split: BindingConfig,
     /// Optional indexed shortcuts expanded over number keys 1-9.
     pub indexed: IndexedKeysConfig,
@@ -1214,7 +1214,7 @@ impl Default for KeysConfig {
             resize_pane_up: BindingConfig::empty(),
             resize_pane_right: BindingConfig::empty(),
             toggle_sidebar: BindingConfig::one("prefix+b"),
-            toggle_machine_split: BindingConfig::one("prefix+m"),
+            toggle_machine_split: BindingConfig::one("prefix+shift+m"),
             indexed: IndexedKeysConfig::default(),
             command: Vec::new(),
             user_fields: BTreeSet::new(),
