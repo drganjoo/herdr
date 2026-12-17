@@ -495,7 +495,8 @@ impl CellWide {
 
 type WritePtyCallback = dyn FnMut(&[u8]) + Send;
 
-const MAX_CLIPBOARD_BYTES: usize = 192 * 1024;
+/// Maximum decoded text accepted from a terminal clipboard write.
+pub const MAX_CLIPBOARD_BYTES: usize = 192 * 1024;
 
 #[derive(Default)]
 struct TerminalCallbackState {

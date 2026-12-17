@@ -10,6 +10,17 @@ fn parse(args: &[&str]) -> Result<Operation, ParseError> {
     )
 }
 
+#[test]
+fn acp_command_preserves_adapter_arguments() {
+    let Operation::Acp(argv) =
+        parse(&["acp", "adapter", "--profile", "a b", "--help"]).expect("adapter arguments")
+    else {
+        panic!("expected ACP command");
+    };
+    assert_eq!(argv, ["adapter", "--profile", "a b", "--help"]);
+    assert!(parse(&["acp"]).is_err());
+}
+
 fn params(args: &[&str]) -> serde_json::Value {
     let method = match parse(args).unwrap() {
         Operation::Get(params) => Method::AgentGet(params),

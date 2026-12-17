@@ -251,6 +251,7 @@ pub(crate) enum Operation {
     Prompt(AgentPromptParams),
     Start(AgentStartParams),
     Attach(Attach),
+    Acp(Vec<String>),
     Monitor(Monitor),
     Explain(Explain),
 }
@@ -285,6 +286,10 @@ pub(crate) fn command() -> Command {
             .after_help("The pane must be at its interactive shell prompt. Success means the expected agent was detected in the same terminal and is ready for input.\n\nnext: herdr agent prompt <TARGET> <TEXT> --wait"))
         .subcommand(leaf("attach", AttachProjection::arguments(), "Attach directly to an agent terminal")
             .override_usage("herdr agent attach <TARGET> [OPTIONS]"))
+        .subcommand(Command::new("acp")
+            .about("Launch an interactive Agent Client Protocol session")
+            .arg(clap::Arg::new("adapter").value_name("ADAPTER_ARGV")
+                .required(true).num_args(1..).trailing_var_arg(true)))
         .subcommand(leaf("monitor", MonitorProjection::arguments(), "Follow structured Claude Code or Codex activity"))
         .subcommand(leaf("explain", ExplainProjection::arguments(), "Explain agent detection state")
             .group(ArgGroup::new("explain_source").args(["target", "file"]).required(true)))
@@ -315,6 +320,13 @@ pub(crate) fn from_matches(matches: &ArgMatches) -> Result<Operation, ParseError
         }
         "start" => Operation::Start(AgentStartProjection::from_matches(matches)?),
         "attach" => Operation::Attach(AttachProjection::from_matches(matches)?),
+        "acp" => Operation::Acp(
+            matches
+                .get_many::<String>("adapter")
+                .ok_or_else(|| ParseError::Usage("missing ACP adapter command".into()))?
+                .cloned()
+                .collect(),
+        ),
         "monitor" => Operation::Monitor(MonitorProjection::from_matches(matches)?),
         "explain" => Operation::Explain(ExplainProjection::from_matches(matches)?),
         _ => return Err(ParseError::Usage(format!("unknown agent command: {name}"))),

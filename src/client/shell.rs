@@ -42,7 +42,7 @@ use todos::{ClientTodoOverlay, TodoHits};
 mod word_selection;
 mod worktrees;
 mod zellij_keymap;
-use text_editor::TextEditor;
+pub(crate) use text_editor::TextEditor;
 use word_selection::ClientWordSelection;
 
 pub(in crate::client::shell) use render::sidebar;
