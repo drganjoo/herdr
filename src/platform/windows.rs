@@ -2002,6 +2002,13 @@ fn process_belongs_to_pane(
         })
 }
 
+/// Private memory of `process`. Its working set also holds pages shared with
+/// other processes, which a per-program total would count more than once.
+/// On Windows sysinfo reports private bytes as `virtual_memory`.
+pub(crate) fn process_memory_bytes(process: &sysinfo::Process) -> u64 {
+    process.virtual_memory()
+}
+
 /// Creation time of `pid`. It tells a process apart from a later one that
 /// reuses its pid.
 pub fn process_start_token(pid: u32) -> Option<u64> {
@@ -4371,6 +4378,26 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         assert!(content.contains(r#""hi""#), "{content:?}");
         assert!(!content.contains(r#"\"hi\""#), "{content:?}");
+    }
+
+    #[test]
+    fn process_memory_counts_private_bytes_outside_the_working_set() {
+        use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+
+        // Committed but never touched: private memory, not working set.
+        const SIZE: u64 = 512 * 1024 * 1024;
+        let untouched = std::hint::black_box(Vec::<u8>::with_capacity(SIZE as usize));
+        let pid = Pid::from_u32(std::process::id());
+        let mut system = System::new().expect("system");
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[pid]),
+            true,
+            ProcessRefreshKind::nothing().with_memory(),
+        );
+        let process = system.process(pid).expect("own process");
+        assert!(super::process_memory_bytes(process) >= SIZE);
+        assert!(process.memory() < SIZE);
+        drop(untouched);
     }
 
     #[test]

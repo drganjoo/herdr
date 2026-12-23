@@ -290,6 +290,12 @@ fn prepare_paste_text_for_pty_platform(text: String) -> String {
     text
 }
 
+/// Memory a process uses, for the sidebar's per-program totals.
+#[cfg(not(windows))]
+pub(crate) fn process_memory_bytes(process: &sysinfo::Process) -> u64 {
+    process.memory()
+}
+
 #[cfg(not(windows))]
 pub(crate) fn terminal_title_for_presentation(title: &str) -> &str {
     title

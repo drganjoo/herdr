@@ -556,6 +556,7 @@ fn single_machine_sidebar_shows_the_host_gauge_above_the_spaces() {
                 cpu_percent: 1.0,
                 memory_bytes: 4 << 30,
             }],
+            memory_history: vec![8 << 30],
         },
     ));
     let frame = state.compose(106, 30).expect("sidebar with stats");

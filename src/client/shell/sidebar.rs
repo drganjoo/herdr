@@ -233,11 +233,8 @@ pub(crate) fn render_sidebar(
 
     // This computer's CPU and memory, under the header, when there is room.
     let gauge_rows = match state.host_stats {
-        Some(stats)
-            if workspace_area.height
-                > WORKSPACE_HEADER_ROWS + super::endpoint_sidebar::HOST_STATS_ROWS + 2 =>
-        {
-            let rows = super::endpoint_sidebar::HOST_STATS_ROWS;
+        Some(stats) => {
+            let rows = super::endpoint_sidebar::host_stats_rows(workspace_area.height, 0);
             super::endpoint_sidebar::render_host_stats(
                 buffer,
                 Rect::new(
@@ -251,7 +248,7 @@ pub(crate) fn render_sidebar(
             );
             rows
         }
-        _ => 0,
+        None => 0,
     };
 
     let entries = workspace_entries(snapshot, state.collapsed_groups);

@@ -3204,6 +3204,7 @@ fn machine_sidebar_shrinks_host_stats_before_hiding_workspaces() {
             memory_total: 32 << 30,
             top_cpu: vec![process.clone(); 3],
             top_memory: vec![process; 3],
+            memory_history: vec![8 << 30],
         },
     ));
 

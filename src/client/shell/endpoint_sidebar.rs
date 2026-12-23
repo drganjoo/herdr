@@ -698,29 +698,37 @@ pub(super) fn fitted_section_split(area: Rect, split: f32, content_rows: usize) 
 
 const TOP_PROCESSES: usize = crate::host_stats::TOP_PROCESSES;
 
-/// Lines the CPU/memory gauge takes in the machines section: the gauge line
-/// and one line per top process by CPU and by memory.
-pub(super) const HOST_STATS_ROWS: u16 = 1 + 2 * TOP_PROCESSES as u16;
+/// Lines the memory history graph takes.
+const HISTORY_ROWS: u16 = 2;
+
+/// Lines the CPU/memory gauge takes in the machines section: the gauge line,
+/// one line per top process by CPU and by memory, and the memory history.
+pub(super) const HOST_STATS_ROWS: u16 = 1 + 2 * TOP_PROCESSES as u16 + HISTORY_ROWS;
 
 /// List rows the per-process lines must leave visible, when the list has them.
 const HOST_STATS_MIN_LIST_ROWS: usize = 8;
 
-/// Gauge rows that fit above a list of `list_rows`: the per-process lines give
-/// way first, then the gauge line itself.
-fn fitted_host_stats_rows(section_height: u16, list_rows: usize) -> u16 {
+/// Gauge rows that fit above a list of `list_rows`: the graph gives way first,
+/// then the whole gauge.
+pub(super) fn host_stats_rows(section_height: u16, list_rows: usize) -> u16 {
     let available = section_height.saturating_sub(WORKSPACE_HEADER_ROWS + 1);
     let wanted = list_rows.clamp(2, HOST_STATS_MIN_LIST_ROWS);
-    if usize::from(available.saturating_sub(HOST_STATS_ROWS)) >= wanted {
-        HOST_STATS_ROWS
-    } else if available > 2 {
-        1
-    } else {
-        0
+    [HOST_STATS_ROWS, HOST_STATS_ROWS - HISTORY_ROWS]
+        .into_iter()
+        .find(|rows| usize::from(available.saturating_sub(*rows)) >= wanted)
+        .unwrap_or(0)
+}
+
+/// Like `host_stats_rows`, but keeps the gauge line alone while it fits.
+fn fitted_host_stats_rows(section_height: u16, list_rows: usize) -> u16 {
+    match host_stats_rows(section_height, list_rows) {
+        0 => u16::from(section_height > WORKSPACE_HEADER_ROWS + 3),
+        rows => rows,
     }
 }
 
-/// `cpu 23% ███░░  mem 18.2/31.9G ███░░` and the top three processes by CPU
-/// and by memory, one per line.
+/// `cpu 23% ███░░  mem 18.2/31.9G ███░░`, the top three processes by CPU and
+/// by memory, one per line, and a graph of memory used over time.
 pub(super) fn render_host_stats(
     buffer: &mut Buffer,
     area: Rect,
@@ -811,6 +819,65 @@ pub(super) fn render_host_stats(
             y = y.saturating_add(1);
         }
     }
+    if y.saturating_add(HISTORY_ROWS) <= area.bottom() {
+        render_memory_history(
+            buffer,
+            Rect::new(area.x, y, area.width, HISTORY_ROWS),
+            stats,
+            palette,
+        );
+    }
+}
+
+/// A line of memory used over time, newest on the right, with the top and
+/// bottom of its scale on the left.
+fn render_memory_history(
+    buffer: &mut Buffer,
+    area: Rect,
+    stats: &crate::host_stats::HostStats,
+    palette: &crate::app::state::Palette,
+) {
+    use ratatui::widgets::{Axis, Chart, Dataset, GraphType, Widget};
+
+    const SCALE_WIDTH: u16 = 8;
+    let plot = Rect::new(
+        area.x.saturating_add(SCALE_WIDTH),
+        area.y,
+        area.width.saturating_sub(SCALE_WIDTH + 1),
+        area.height,
+    );
+    // Braille cells are two dots wide: one point per dot.
+    let dots = usize::from(plot.width) * 2;
+    let history = &stats.memory_history;
+    let shown = &history[history.len().saturating_sub(dots)..];
+    let (Some(&min), Some(&max)) = (shown.iter().min(), shown.iter().max()) else {
+        return;
+    };
+    // At least a tenth of the machine's memory, so noise stays flat.
+    let span = (max - min).max(stats.memory_total / 10).max(1);
+    let low = min.saturating_sub((span - (max - min)) / 2);
+    let high = low + span;
+
+    let label = Style::default().fg(palette.overlay0);
+    for (y, bytes) in [(area.y, high), (area.bottom() - 1, low)] {
+        let text = format!("{:>7}", format_bytes(bytes));
+        put_text(buffer, area.x, y, SCALE_WIDTH, &text, label);
+    }
+    let points = shown
+        .iter()
+        .rev()
+        .enumerate()
+        .map(|(age, used)| (-(age as f64), *used as f64))
+        .collect::<Vec<_>>();
+    let line = Dataset::default()
+        .marker(ratatui::symbols::Marker::Braille)
+        .graph_type(GraphType::Line)
+        .style(Style::default().fg(palette.green))
+        .data(&points);
+    Chart::new(vec![line])
+        .x_axis(Axis::default().bounds([1.0 - dots as f64, 0.0]))
+        .y_axis(Axis::default().bounds([low as f64, high as f64]))
+        .render(plot, buffer);
 }
 
 fn render_gauge_bar(
@@ -884,6 +951,7 @@ mod host_stats_tests {
                 cpu_percent: 0.0,
                 memory_bytes: 812 * 1024 * 1024,
             }],
+            memory_history: Vec::new(),
         };
         let palette = crate::app::state::Palette::catppuccin();
         let area = Rect::new(0, 0, 40, HOST_STATS_ROWS);
@@ -901,5 +969,44 @@ mod host_stats_tests {
         assert_eq!(line(2), format!("      node{}5% ", " ".repeat(27)));
         assert_eq!(line(3), format!(" mem: chrome{}812M ", " ".repeat(23)));
         assert_eq!(line(4).trim_end(), "");
+    }
+
+    #[test]
+    fn memory_history_rises_from_the_bottom_left_to_the_top_right() {
+        const GIB: u64 = 1 << 30;
+        let stats = HostStats {
+            memory_total: 32 * GIB,
+            memory_history: (10..=20).map(|used| used * GIB).collect(),
+            ..HostStats::default()
+        };
+        let palette = crate::app::state::Palette::catppuccin();
+        let area = Rect::new(0, 0, 40, HISTORY_ROWS);
+        let mut buffer = Buffer::empty(area);
+        render_memory_history(&mut buffer, area, &stats, &palette);
+        let line = |y: u16| {
+            (0..area.width)
+                .map(|x| buffer[(x, y)].symbol().to_owned())
+                .collect::<String>()
+        };
+        let drawn = |x: u16, y: u16| {
+            buffer[(x, y)]
+                .symbol()
+                .chars()
+                .any(|c| ('\u{2801}'..='\u{28ff}').contains(&c))
+        };
+        assert!(line(0).starts_with("  20.0G "), "{}", line(0));
+        assert!(line(1).starts_with("  10.0G "), "{}", line(1));
+        // Eleven points fill the last six cells, newest at the right edge.
+        assert!(drawn(38, 0) && !drawn(38, 1), "{}\n{}", line(0), line(1));
+        assert!(drawn(33, 1) && !drawn(33, 0), "{}\n{}", line(0), line(1));
+        assert!(!drawn(32, 0) && !drawn(32, 1), "{}\n{}", line(0), line(1));
+    }
+
+    #[test]
+    fn a_short_section_drops_the_graph_before_the_gauge() {
+        let fits = WORKSPACE_HEADER_ROWS + HOST_STATS_ROWS + 3;
+        assert_eq!(host_stats_rows(fits, 0), HOST_STATS_ROWS);
+        assert_eq!(host_stats_rows(fits - 1, 0), HOST_STATS_ROWS - HISTORY_ROWS);
+        assert_eq!(host_stats_rows(fits - HISTORY_ROWS - 1, 0), 0);
     }
 }

@@ -16,6 +16,10 @@ use sysinfo::{
 const MAX_ANCESTRY: usize = 64;
 /// How many processes each top list keeps.
 pub(crate) const TOP_PROCESSES: usize = 3;
+/// Samples per point of the memory history: 30 s at the sidebar's 2 s interval.
+const SAMPLES_PER_POINT: usize = 15;
+/// Points the memory history keeps: two hours.
+const MAX_HISTORY: usize = 240;
 
 /// `pid` followed by its parent, grandparent and so on, or empty when no such
 /// process exists.
@@ -56,6 +60,8 @@ pub(crate) struct HostStats {
     pub(crate) memory_total: u64,
     pub(crate) top_cpu: Vec<ProcessUsage>,
     pub(crate) top_memory: Vec<ProcessUsage>,
+    /// Memory used over time, oldest first; the last point is the current value.
+    pub(crate) memory_history: Vec<u64>,
 }
 
 /// Background sampler. Dropping the last handle stops the thread at its next
@@ -91,7 +97,8 @@ impl HostStatsSampler {
                 let kind = ProcessRefreshKind::nothing().with_cpu().with_memory();
                 // CPU use is a delta; the first refresh only sets the baseline.
                 system.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
-                loop {
+                let mut history = Vec::new();
+                for tick in 0usize.. {
                     std::thread::sleep(interval);
                     let Some(latest) = weak.upgrade() else {
                         return;
@@ -99,7 +106,9 @@ impl HostStatsSampler {
                     system.refresh_cpu_usage();
                     system.refresh_memory();
                     system.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
-                    let stats = sample(&system);
+                    let mut stats = sample(&system);
+                    record_memory(&mut history, tick, stats.memory_used);
+                    stats.memory_history.clone_from(&history);
                     let mut slot = latest.lock().unwrap_or_else(|err| err.into_inner());
                     slot.0 = slot.0.wrapping_add(1);
                     slot.1 = Some(stats);
@@ -130,7 +139,7 @@ fn sample(system: &System) -> HostStats {
         .map(|process| ProcessUsage {
             name: process_display_name(&process.name().to_string_lossy()),
             cpu_percent: process.cpu_usage() / cores,
-            memory_bytes: process.memory(),
+            memory_bytes: crate::platform::process_memory_bytes(process),
         })
         .collect::<Vec<_>>();
     HostStats {
@@ -139,6 +148,20 @@ fn sample(system: &System) -> HostStats {
         memory_total: system.total_memory(),
         top_cpu: top_by(&processes, |process| process.cpu_percent),
         top_memory: top_by(&processes, |process| process.memory_bytes as f32),
+        memory_history: Vec::new(),
+    }
+}
+
+/// Starts a point every `SAMPLES_PER_POINT` ticks and keeps the newest one
+/// current in between.
+fn record_memory(history: &mut Vec<u64>, tick: usize, used: u64) {
+    if tick.is_multiple_of(SAMPLES_PER_POINT) {
+        if history.len() == MAX_HISTORY {
+            history.remove(0);
+        }
+        history.push(used);
+    } else if let Some(last) = history.last_mut() {
+        *last = used;
     }
 }
 
@@ -197,6 +220,20 @@ mod tests {
             memory.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
             ["chrome", "node", "claude"]
         );
+    }
+
+    #[test]
+    fn memory_history_adds_a_point_per_interval_and_drops_the_oldest() {
+        let mut history = Vec::new();
+        for tick in 0..=SAMPLES_PER_POINT {
+            record_memory(&mut history, tick, tick as u64);
+        }
+        assert_eq!(history, [14, 15]);
+        for tick in SAMPLES_PER_POINT + 1..SAMPLES_PER_POINT * (MAX_HISTORY + 1) {
+            record_memory(&mut history, tick, tick as u64);
+        }
+        assert_eq!(history.len(), MAX_HISTORY);
+        assert_eq!(history[0], 29);
     }
 
     #[test]
