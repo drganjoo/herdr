@@ -34,3 +34,4 @@ if ! codesign --force --sign "$identity" --identifier "${HERDR_CODESIGN_ID:-dev.
     exit 1
 fi
 echo "signed $bin with \"$identity\""
+scripts/macos_app.sh "$bin" "$identity"

@@ -7,8 +7,12 @@
 //!
 //! The daemon is therefore submitted as a one-shot job in the user's GUI
 //! launchd domain, which gives it a coalition of its own. The job immediately
-//! forks the real server and exits, so the server is not a running GUI job that
+//! starts the real server and exits, so the server is not a running GUI job that
 //! logout would stop; it keeps the lifetime a directly spawned server had.
+//!
+//! The server must be spawned as its own responsible process. After a bare fork
+//! macOS keeps attributing its panes to the exited job process, and blocks their
+//! local network access even when the user has allowed Herdr (herdr#808).
 
 use std::ffi::{CString, OsStr};
 use std::io::{self, Write};
@@ -23,6 +27,8 @@ const LABEL_PREFIX: &str = "dev.herdr.server.";
 const DETACH_ENV: &str = "HERDR_LAUNCHD_DETACH";
 /// Finished jobs stay loaded until logout; older ones are removed on the next launch.
 const STALE_JOB_AGE: Duration = Duration::from_secs(60);
+/// From <sys/spawn.h>; the libc crate does not define it for macOS.
+const POSIX_SPAWN_SETSID: libc::c_short = 0x0400;
 
 /// Submits `command` (program, arguments, environment changes, working
 /// directory) as a run-once job in the caller's GUI launchd domain. Fails, so
@@ -55,14 +61,20 @@ pub(crate) fn spawn_launchd_job(command: &Command) -> io::Result<String> {
     Ok(label)
 }
 
-/// Called first thing in the server process. Inside the launchd job, forks
-/// the real server into its own session and lets the job process exit.
+/// Called first thing in the server process. Inside the launchd job, starts
+/// the real server in its own session and lets the job process exit.
 /// Returns a warning to log once logging is up if the server stays in the job.
 pub(crate) fn leave_launchd_job() -> Option<String> {
     std::env::var_os(DETACH_ENV)?;
     std::env::remove_var(DETACH_ENV);
     // launchd names the job here; panes should see what a terminal shell sees.
     std::env::set_var("XPC_SERVICE_NAME", "0");
+    // If this fails, the fork below still gives a working server, only without
+    // local network access.
+    if spawn_self_responsible().is_ok() {
+        // SAFETY: the new process is the server; skip destructors here.
+        unsafe { libc::_exit(0) }
+    }
     // SAFETY: runs before the server creates threads; the child continues as
     // the server and the parent exits without running destructors.
     match unsafe { libc::fork() } {
@@ -78,6 +90,75 @@ pub(crate) fn leave_launchd_job() -> Option<String> {
             io::Error::last_os_error()
         )),
         _ => unsafe { libc::_exit(0) },
+    }
+}
+
+/// Starts this executable again with the same arguments and environment, in its
+/// own session and as its own responsible process.
+fn spawn_self_responsible() -> io::Result<()> {
+    type SetDisclaim =
+        unsafe extern "C" fn(*mut libc::posix_spawnattr_t, libc::c_int) -> libc::c_int;
+
+    let nul = |_| io::Error::other("argument contains a NUL byte");
+    let program = CString::new(std::env::current_exe()?.as_os_str().as_bytes()).map_err(nul)?;
+    let args = std::env::args_os()
+        .map(|arg| CString::new(arg.as_bytes()).map_err(nul))
+        .collect::<io::Result<Vec<_>>>()?;
+    let env = std::env::vars_os()
+        .map(|(key, value)| {
+            CString::new([key.as_bytes(), b"=", value.as_bytes()].concat()).map_err(nul)
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    let pointers = |values: &[CString]| -> Vec<*mut libc::c_char> {
+        values
+            .iter()
+            .map(|value| value.as_ptr().cast_mut())
+            .chain(std::iter::once(std::ptr::null_mut()))
+            .collect()
+    };
+    let (argv, envp) = (pointers(&args), pointers(&env));
+
+    // Not in the SDK headers, so look it up instead of linking against it.
+    // SAFETY: the name is a valid C string.
+    let symbol = unsafe {
+        libc::dlsym(
+            libc::RTLD_DEFAULT,
+            c"responsibility_spawnattrs_setdisclaim".as_ptr(),
+        )
+    };
+    if symbol.is_null() {
+        return Err(io::Error::other("cannot disclaim responsibility"));
+    }
+    // SAFETY: this is the function's signature in libSystem.
+    let set_disclaim: SetDisclaim = unsafe { std::mem::transmute(symbol) };
+
+    let check = |code: libc::c_int| match code {
+        0 => Ok(()),
+        code => Err(io::Error::from_raw_os_error(code)),
+    };
+    // SAFETY: attr is initialized before use and destroyed once; argv and envp
+    // are NUL-terminated arrays whose strings outlive the call.
+    unsafe {
+        let mut attr: libc::posix_spawnattr_t = std::mem::zeroed();
+        check(libc::posix_spawnattr_init(&mut attr))?;
+        let result = check(libc::posix_spawnattr_setflags(
+            &mut attr,
+            POSIX_SPAWN_SETSID,
+        ))
+        .and_then(|()| check(set_disclaim(&mut attr, 1)))
+        .and_then(|()| {
+            let mut pid = 0;
+            check(libc::posix_spawn(
+                &mut pid,
+                program.as_ptr(),
+                std::ptr::null(),
+                &attr,
+                argv.as_ptr(),
+                envp.as_ptr(),
+            ))
+        });
+        libc::posix_spawnattr_destroy(&mut attr);
+        result
     }
 }
 
